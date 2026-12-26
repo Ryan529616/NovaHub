@@ -1,0 +1,123 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>div,article,button{min-height:20px} [role=group],p{white-space:pre-wrap}</style>
+<main></main><form><button type="button" aria-label="Send" disabled>Send</button></form>
+<script>
+const duet=location.hostname==='claude.ai', agent=duet?'Claude':'Muse'
+const host=document.querySelector('main'),box=document.querySelector('form'),button=document.querySelector('button')
+const field=document.createElement('textarea')
+field.setAttribute('aria-label',duet?'傳送訊息給 Claude Duet':'傳送訊息')
+if(duet)host.dataset.messagesChat='true'
+else{
+  document.body.dataset.hatchChatContent='true'
+  host.setAttribute('role','log')
+  host.dataset.hatchChatColumn='true'
+  box.dataset.hatchComposerRoot='true'
+  field.dataset.hatchComposerPrehydrationInput='true'
+  // The live textarea keeps this flag until the first input, even when online.
+  field.addEventListener('input',()=>{setTimeout(()=>{delete field.dataset.hatchComposerPrehydrationInput},950)},{once:true})
+  button.setAttribute('aria-label','傳送訊息')
+}
+box.prepend(field)
+if(!duet)field.focus({preventScroll:true})
+function article(label){
+  const el=document.createElement('div')
+  el.setAttribute('role','article')
+  el.setAttribute('aria-label',label)
+  host.append(el)
+  el.dataset.messagePosition=host.childElementCount
+  for(const child of host.children)child.dataset.messageCount=host.childElementCount
+  return el
+}
+// Like the live page: suggested replies are one more article with a temporary ID.
+function suggest(id){
+  const pills=article(agent)
+  pills.dataset.rowId='stock:'+id+':0123456789abcdef'
+  pills.dataset.part='stock-answer-pills'
+  pills.innerHTML='<span>輕觸一下即可回答：</span><button type="button">範例回覆</button>'
+  field.addEventListener('input',()=>{
+    pills.remove()
+    for(const child of host.children)child.dataset.messageCount=host.childElementCount
+  },{once:true})
+}
+function append(text,role,id){
+  const mine=role==='您'
+  if(duet){
+    const group=article(role)
+    for(const value of [text].flat()){
+      const row=mine?group:document.createElement('div')
+      row.dataset.rowId=id||'cmsg_'+crypto.randomUUID()
+      if(!mine)group.append(row)
+      row.innerHTML='<div data-row-bubble><div data-prose-font></div></div><span role="status"></span>'
+      row.querySelector('[data-prose-font]').textContent=value
+      if(mine&&value==='fixture ordered list\n1. first\n2. second'){
+        row.querySelector('[data-prose-font]').innerHTML='<p>fixture ordered list</p>\n<ol><li>first</li><li>second</li></ol>'
+      }
+      if(value==='simulate failed turn'){
+        row.dataset.rowUnsent='true'
+        const marker=document.createElement('span')
+        marker.dataset.failedLine='true'
+        marker.textContent='未送達'
+        row.append(marker)
+      }
+    }
+  }else{
+    const row=document.createElement('div')
+    row.dataset.messageId=id||crypto.randomUUID()
+    row.dataset.messageItem='true'
+    row.dataset.messageRole=mine?'user':'assistant'
+    row.dataset.messageSide=mine?'user':'agent'
+    row.innerHTML=mine?'<div class="hatch-chat-groupable-bubble"><p></p></div>':'<div data-hatch-assistant-message-body><div data-hatch-plain-text><p></p></div></div>'
+    row.querySelector('p').textContent=text
+    host.append(row)
+    return row.dataset.messageId
+  }
+}
+append('fixture owner','您','prior-owner')
+append('prior fixture',agent,'old-'+agent)
+if(!duet)setTimeout(()=>append('loaded live tail',agent,'fresh-Muse'),2200)
+field.addEventListener('paste',e=>{e.preventDefault();field.innerText=e.clipboardData.getData('text/plain');button.disabled=false})
+field.addEventListener('input',()=>button.disabled=false)
+button.onclick=()=>{
+  if(!duet&&field.hasAttribute('data-hatch-composer-prehydration-input'))throw Error('inert composer')
+  if(!duet&&!host.querySelector('[data-message-id="fresh-Muse"]'))throw Error('clicked on stale transcript')
+  const text=field.value
+  if(duet){
+    const day=article('')
+    day.dataset.rowId='day:2030-01-01'
+    day.innerHTML='<h2>星期二</h2>'
+  }
+  append(text,'您')
+  field.value=''
+  button.disabled=true
+  if(text==='simulate failed turn')return
+  host.dataset.streaming='true'
+  setTimeout(()=>{
+    if(duet){
+      const tag=text.match(/^【Hub 本題分流】每則本題回答都以〔起([a-f0-9]{16})〕/)
+      const q=tag?text.split('以下是本題內容：').slice(1).join('以下是本題內容：'):text
+      const wrap=s=>tag?'〔起'+tag[1]+'〕'+s+'〔止'+tag[1]+'〕':s
+      append([wrap(agent+'｜'+q),wrap('第二段')],agent)
+      if(q==='simulate suggested replies')suggest([...host.querySelectorAll('[data-row-id]')].at(-1).dataset.rowId)
+    }
+    else{
+      const first=append(agent+'｜'+text,agent),second=append('第二段',agent)
+      if(text.endsWith('討論 @all')){
+        // Isolated WebView fixture profile. Its DOM has lost Markdown.
+        const req=indexedDB.open('hatch-chat-cache',1)
+        req.onupgradeneeded=()=>req.result.createObjectStore('main-transcripts')
+        req.onsuccess=()=>{
+          const db=req.result
+          const store=db.transaction('main-transcripts','readwrite').objectStore('main-transcripts')
+          store.put({messageIds:[first,second],messagesById:{
+            [first]:{messageId:first,role:'assistant',content:'unfinished',isTextStreaming:true},
+            [second]:{messageId:second,role:'assistant',content:'1. **第二段**\n\n[連結](https://example.org/)\n\n'+'~~~js\nx()\n~~~',isTextStreaming:false}
+          }},1)
+          db.close()
+        }
+      }
+    }
+    host.dataset.streaming='false'
+  },1300)
+}
+</script>

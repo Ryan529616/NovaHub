@@ -1,0 +1,9 @@
+*
+!serve.py
+!spaces.py
+!social.py
+!providers.py
+!native.py
+!dist/
+!dist/**
+!Dockerfile

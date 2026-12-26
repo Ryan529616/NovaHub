@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>div,article,button{min-height:20px}.message-text{white-space:pre-wrap}</style>
+<div data-role="messages-scroll">
+  <div class="typing-indicator" data-visible="false"></div>
+  <div class="typing-bubble" data-visible="false"></div>
+  <div class="working-indicator" data-visible="false"></div>
+</div>
+<div data-role="composer"><div class="ProseMirror" role="textbox" contenteditable="true"></div>
+<button>+</button><button>…</button><button aria-label="Send" disabled>send</button></div>
+<script>
+const host=document.querySelector('[data-role="messages-scroll"]')
+const input=document.querySelector('.ProseMirror'),button=document.querySelector('button[aria-label]')
+const busy=document.querySelector('.typing-indicator')
+function row(text,mine=false) {
+  const a=document.createElement('article')
+  a.dataset.messageId='0'.repeat(32)+'~'+'1'.repeat(32)+'~2~'+crypto.randomUUID()
+  a.className='message-row'+(mine?' self':'')
+  a.dataset.dotMessage=String(!mine)
+  a.innerHTML='<div class="message-body"><div class="message-text"></div></div><button data-action="reply">reply</button>'
+  a.firstChild.dataset.messageId=a.dataset.messageId
+  a.querySelector('.message-text').textContent=text
+  host.append(a)
+}
+row('anchor')
+input.addEventListener('paste',e=>{
+  e.preventDefault()
+  const p=document.createElement('p')
+  p.textContent=e.clipboardData.getData('text/plain')
+  input.replaceChildren(p)
+  button.disabled=false
+})
+button.onclick=()=>{
+  const prompt=input.textContent
+  row(prompt,true)
+  input.replaceChildren()
+  button.disabled=true
+  busy.dataset.visible='true'
+  setTimeout(()=>{
+    row('收到｜'+prompt)
+    row('原生第二段')
+    busy.dataset.visible='false'
+  },1300)
+}
+</script>

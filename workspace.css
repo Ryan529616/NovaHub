@@ -1,0 +1,23 @@
+
+.meta>svg{width:15px;height:15px}
+.meta>svg{color:var(--blue)}
+.hub-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:25px;text-align:center}
+.hub-empty p{color:var(--muted);font-size:14px}
+.hub-empty .mobile{position:absolute;top:14px;left:14px}
+.invite-options{display:flex;gap:18px;flex-wrap:wrap;margin:9px 0}
+.invite-options select{background:var(--input);color:var(--ink);padding:5px;border:1px solid var(--border);border-radius:8px}
+.guest-room .meta button,.guest-room .hint button{color:var(--blue);padding:4px;font-size:12px}
+.guest-room .quote{font-size:13px;line-height:1.5;border-left:2px solid var(--focus);padding:3px 10px;word-break:break-word;color:var(--muted)}
+.guest-room .warn textarea{width:100%;background:var(--input);color:var(--ink);border:1px solid var(--line)}
+.guest-room .warn{flex-wrap:wrap}
+.work .check input[type=checkbox]{margin:0}
+.work .line,.work .entry{overflow-wrap:anywhere;min-width:0}
+.work .task input{min-width:100px}
+@media(max-width:490px){.write-row .tool{width:29px;min-width:26px;padding:3px}.write-row{gap:2px}.write-row textarea{min-width:32px}.guest-room header{gap:5px}}.shell .veil.conceal{background:var(--side);z-index:80}
+.shell .veil.conceal .comparison{box-shadow:0 14px 70px #14183419}
+.shell .work h2{margin:0}
+.shell .work .line small{margin-bottom:4px}
+.shell .dialog.work button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+@media(max-width:530px){.shell .meta{flex-wrap:wrap}}
+
+.veil.conceal,.veil:has(.dialog.comparison){background:var(--side)!important;z-index:85!important}

@@ -1,0 +1,160 @@
+/* 房主頁的版面：側欄、標題列、訊息與輸入區。訪客頁不使用這份樣式。 */
+.shell{--bar:60px;--mine:#e4e2ff;--theirs:#f1f2f7;grid-template-columns:300px minmax(0,1fr)}
+:root[data-theme=dark] .shell{--mine:#3a3569;--theirs:#262934}
+.shell .text{color:var(--blue);font-size:13.5px;font-weight:550}
+.shell .text:hover,.shell .notice button:hover,.shell .act:hover{text-decoration:underline}
+.shell b{font-weight:600}
+
+/* 側欄 */
+.shell aside{padding:0}
+.shell .brand{height:var(--bar);padding:0 12px 0 16px;gap:10px;font-size:17px;letter-spacing:-.2px}
+.shell .brand img{width:28px}
+.find-row{display:flex;gap:8px;padding:2px 12px 8px;flex:none}
+.shell .search{flex:1;height:36px;padding:0 11px;gap:8px;border:0;border-radius:10px;box-shadow:none;background:var(--hover);color:var(--muted);font-size:14px}
+.new-chat{flex:none;width:36px;height:36px;border-radius:10px;background:var(--action);color:#fff}
+.new-chat:hover{filter:brightness(1.12)}.new-chat svg{width:18px;height:18px}
+.shortcuts{flex:none;padding:0 8px 8px;border-bottom:1px solid var(--line)}
+.shortcuts button{display:flex;justify-content:flex-start;gap:11px;width:100%;height:34px;padding:0 12px;font-size:14px;color:var(--ink);border-radius:9px}
+.shortcuts button:hover{background:var(--hover)}
+.shortcuts svg{width:18px;height:18px;color:var(--muted)}
+.shortcuts b,.fold b{min-width:19px;padding:0 5px;border-radius:9px;background:var(--action);color:#fff;font:600 11px/18px "Segoe UI",sans-serif;text-align:center}
+.shortcuts b{margin-left:auto}.shortcuts b+b{margin-left:-5px}.shortcuts b.bad{background:var(--alert);color:var(--paper)}
+.shell nav{padding:0 8px 16px;scrollbar-color:var(--border) transparent}
+.shell .label{height:30px;margin:12px 0 2px;padding:0 4px 0 6px;letter-spacing:0;font-size:12.5px;color:var(--muted)}
+.fold{flex:1;min-width:0;height:28px;justify-content:flex-start;gap:5px;padding:0 4px;font-weight:600}
+.shell .label .fold{margin:0}
+.fold svg{width:14px;height:14px;transition:transform .16s}.fold[aria-expanded=true] svg{transform:rotate(90deg)}
+.fold b{margin-left:4px}
+.shell .label .icon{width:28px;height:28px}
+.room-row{position:relative}
+.room-row[draggable=true] .chat-row{cursor:grab;user-select:none;-webkit-touch-callout:none;-webkit-user-select:none}
+.room-row[draggable=true] .chat-row img{pointer-events:none}
+.room-row.moving{opacity:.46}
+.room-row.insertAbove::before,.room-row.insertBelow::after{content:"";position:absolute;left:8px;right:8px;height:3px;border-radius:3px;background:var(--action);z-index:3;pointer-events:none}
+.room-row.insertAbove::before{top:-1px}.room-row.insertBelow::after{bottom:-1px}
+.remove-room{position:absolute;right:8px;bottom:7px;width:28px;height:24px;border-radius:7px;color:var(--muted);background:var(--paper);box-shadow:0 0 0 1px var(--border);opacity:0;pointer-events:none}
+.remove-room svg{width:15px;height:15px}
+.room-row:hover .remove-room,.remove-room:focus-visible{opacity:1;pointer-events:auto}
+.remove-room:hover{color:var(--alert)}
+.vacant{display:block;width:100%;padding:7px 14px;font-size:13px;color:var(--muted);text-align:left}.vacant:hover{color:var(--blue)}
+.shell footer{height:58px;flex:none;padding:0 10px 0 16px;gap:10px}
+.shell footer .face{width:32px;height:32px}
+footer .who{flex:1;min-width:0;display:grid;justify-items:start;line-height:1.35}
+.shell footer .trouble{justify-self:start;margin:0;max-width:100%;font-size:12px;font-weight:500;color:var(--warning);text-align:left}.trouble:hover{text-decoration:underline}
+
+/* 標題列 */
+.shell header{min-height:var(--bar);height:var(--bar);padding:0 14px 0 20px;gap:4px}
+.shell .roomtitle{flex:1;gap:11px;padding:6px 8px 6px 0;text-align:left;font-size:15.5px;border-radius:10px;color:var(--ink)}
+.roomtitle .room-icon{--size:36px}
+.roomtitle .lines{min-width:0;display:grid;line-height:1.3}
+.roomtitle strong{font-weight:700}
+.roomtitle small{font-size:12.5px;color:var(--muted)}
+.roomtitle small i{display:inline-block;width:7px;height:7px;margin:0 6px 1px 0;border-radius:50%;background:var(--faint)}
+.roomtitle small.is-ok i{background:#26ad85}.roomtitle small.is-warn{color:var(--warning)}.roomtitle small.is-warn i{background:#e08a26}
+.shell header .icon{width:36px;height:36px}
+.menu-open{position:relative}
+.menu-open b{position:absolute;top:-2px;right:-2px;min-width:17px;padding:0 4px;border-radius:9px;background:var(--action);color:#fff;font:600 10.5px/17px "Segoe UI",sans-serif;text-align:center;box-shadow:0 0 0 2px var(--paper)}
+.notice{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 14px;padding:8px 16px;font-size:13px;color:var(--ink);background:var(--input);border-bottom:1px solid var(--line)}
+.notice button{color:var(--blue);font-weight:600}
+
+/* 訊息 */
+.shell .thread{padding-top:4px}
+.shell .log{padding:14px 0 10px}
+.shell .earlier{display:flex;margin:0 auto 14px}
+.shell .day{margin:22px auto 16px;font-size:12px}
+.shell .log>.day:first-child{margin-top:4px}
+.shell .msg{position:relative;gap:0;margin:0 0 3px;padding-left:42px}
+.shell .msg.last{margin-bottom:16px}
+.shell .msg.mine{padding-left:0}
+.shell .msg>.face{position:absolute;left:0;top:0;width:32px;height:32px}
+.shell .content{max-width:min(660px,86%)}
+.shell .meta{min-height:20px;margin:0 0 4px 2px;font-size:13px;gap:8px}
+.shell .seal{font-size:11.5px;padding:1px 7px;gap:4px}
+.shell .msg .bubble{padding:9px 14px;line-height:1.65;border-radius:18px;background:var(--theirs);color:var(--ink)}
+.shell .msg.mine .bubble{background:var(--mine);color:var(--ink)}
+.shell .msg:not(.mine):not(.first) .bubble{border-top-left-radius:6px}
+.shell .msg:not(.mine):not(.last) .bubble{border-bottom-left-radius:6px}
+.shell .msg.mine:not(.first) .bubble{border-top-right-radius:6px}
+.shell .msg.mine:not(.last) .bubble{border-bottom-right-radius:6px}
+.shell .quote{border-radius:0 8px 8px 0;border-left:3px solid var(--focus);padding:4px 10px;margin:3px 0 7px;font-size:13px;color:var(--muted);background:var(--halo)}
+.shell .quote b,.shell .quoted b{margin-right:8px;color:var(--ink)}
+.foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:2px 10px;margin:4px 4px 0;font-size:12px;line-height:20px;color:var(--muted)}
+.msg:not(.mine) .foot{flex-direction:row-reverse}
+.foot svg{width:13px;height:13px;color:var(--muted)}
+.foot time{font-variant-numeric:tabular-nums}
+.receipt.failed{color:var(--warning)}.receipt.unsent{color:var(--alert);font-weight:600}
+.act{font-size:12.5px;font-weight:600;color:var(--blue);border-radius:4px}
+.aside{margin:5px 4px 0;font-size:12.5px;color:var(--muted)}
+.shell .ops{top:3px;gap:0;padding:0 6px;border-radius:9px}
+.shell .meta~.ops{top:27px}
+.shell .ops button{width:29px;height:29px;color:var(--muted)}.shell .ops svg{width:16px;height:16px}
+.turn-decision{display:grid;gap:6px;width:min(480px,100%);margin-top:8px;padding:13px 15px;border:1px solid var(--border);border-radius:14px;background:var(--paper);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.turn-decision small{font-size:12.5px}.turn-decision .caution{color:var(--warning)}
+.turn-decision .moderate{margin-top:4px}
+.query-preview{padding:7px 10px;border-radius:8px;background:var(--input);white-space:pre-wrap;word-break:break-word;user-select:text}
+
+/* 空白的聊天室 */
+.shell .empty{padding:24px 0 60px}
+.empty .room-icon{--size:72px;margin-bottom:14px}
+.shell .empty h1{margin:0 0 4px;font-size:20px;letter-spacing:0;font-weight:650}
+.shell .empty p{font-size:14px;max-width:420px;overflow-wrap:anywhere}
+.shell .empty>.text{margin-top:14px}
+.faces{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-bottom:16px}
+.faces button{display:grid;justify-items:center;gap:7px;min-width:78px;padding:10px 8px;border-radius:14px;font-size:13px;color:var(--muted)}
+.faces button:hover{background:var(--hover)}.faces button[aria-pressed=true]{background:var(--light);color:var(--blue)}
+.faces .face{width:52px;height:52px}
+.prompts{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:18px}
+.prompts button{padding:8px 14px;border:1px solid var(--border);border-radius:18px;font-size:13.5px}.prompts button:hover{background:var(--hover)}
+.prompts svg{width:15px;height:15px;color:var(--muted)}
+
+/* 輸入區 */
+.shell .dock{padding-top:8px;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.shell .dock>.hint{padding:7px 0 0;justify-content:center}
+.shell .quoted{margin-bottom:8px;padding:5px 5px 5px 12px;border-radius:10px;background:var(--input);color:var(--muted)}
+.shell .quoted>svg{width:16px;height:16px}
+.direct-block{flex-wrap:wrap}.direct-block span{flex:1;min-width:190px}
+.shell .direct-block button{margin:0;padding:4px 10px;font-weight:600;white-space:nowrap;border:1px solid currentColor}
+.jump-approval{display:flex;width:100%;max-width:var(--max);margin:0 auto 8px;padding:9px 12px;border-radius:10px;background:var(--light);color:var(--blue);font-size:13.5px;font-weight:600}
+.jump-approval svg{width:16px;height:16px}
+
+/* 沒有選聊天室、對話框、通知 */
+.shell .dialog,.first-run .dialog{scrollbar-width:thin}
+.shell .dialog,.first-run .dialog,.shell dialog,.shell dialog *{scrollbar-color:var(--border) transparent}
+.shell .dialog input:not([type=checkbox]),.shell .dialog select{font-size:14.5px}
+.hub-empty p{margin:0}
+.channel-examples{display:grid;gap:10px;margin-top:16px}
+.channel-examples button{display:block;text-align:left;font-size:13.5px;line-height:1.6;border:1px solid var(--line);border-radius:12px;padding:12px 14px;color:var(--muted);overflow-wrap:anywhere}
+.channel-examples button:hover{background:var(--hover)}
+.channel-examples strong{display:flex;align-items:center;justify-content:space-between;color:var(--ink);margin-bottom:3px}
+.channel-examples svg{width:16px;height:16px;color:var(--muted)}
+.trash-toast{z-index:9;position:fixed;bottom:max(92px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 26px);padding:4px 8px 4px 16px;color:var(--ink);background:var(--paper);border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 30px #0002;font-size:14px}
+.trash-toast.above{z-index:11;top:12px;bottom:auto}.trash-toast span{overflow-wrap:anywhere}
+.trash-toast button{flex:none;height:36px;font-weight:600;color:var(--blue)}.trash-toast button:last-child{width:28px;color:var(--muted)}
+.trash-toast svg{width:16px}
+.shell .veil.conceal,.veil:has(.dialog.comparison){background:var(--side)!important;z-index:85!important}
+
+@media(min-width:736px) and (max-width:1040px){.shell{grid-template-columns:260px minmax(0,1fr)}.shell .content{max-width:calc(100% - 98px)}}
+/* 視窗很矮時整個側欄一起捲動，只固定底部。 */
+@media(max-height:560px){
+  .shell aside{overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border) transparent}.shell aside>*{flex:none}
+  .shell nav{overflow:visible}.shell footer{position:sticky;bottom:0;z-index:2;background:var(--side)}
+}
+@media(max-width:735px){
+  body:has(.shell.open) .social-pop{display:none}
+  .shell aside{width:min(86vw,320px);box-shadow:0 0 40px #0003}
+  .shell header{padding:0 6px 0 4px}.menu-open{margin-right:6px}.menu-open b{top:-1px;right:0}
+  .shell .roomtitle{gap:9px;padding-right:0}.roomtitle .room-icon{--size:32px}
+  .shell .thread,.shell .dock{padding-left:12px;padding-right:12px}
+  .shell .msg{padding-left:36px}.shell .msg>.face{width:28px;height:28px}
+  .shell .dock{padding-bottom:max(10px,env(safe-area-inset-bottom))}
+}
+/* 觸控時點一下訊息才顯示動作，刪除聊天室放在「管理聊天室」裡。 */
+@media(max-width:735px),(pointer:coarse){
+  .remove-room{display:none}
+  .shell .content{max-width:88%}
+  .shell .msg .ops{display:none}
+  .shell .msg.picked .ops{display:flex;position:static;opacity:1;padding:3px 0 0;order:9}
+  .shell .ops button{width:40px;height:36px}.shell .ops svg{width:18px;height:18px}
+  .act{min-height:30px;padding:0 4px;font-size:13.5px}
+  .shell .label .icon{width:36px}
+}

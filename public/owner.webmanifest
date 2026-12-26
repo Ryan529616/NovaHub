@@ -1,0 +1,11 @@
+{
+  "name": "Agent Hub",
+  "short_name": "Agent Hub",
+  "lang": "zh-Hant",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#5544dc",
+  "background_color": "#1b1c24",
+  "icons": [{"src": "/orbit.svg", "sizes": "any", "type": "image/svg+xml"}]
+}

@@ -1,0 +1,544 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using System.Web.Script.Serialization;
+using Microsoft.Web.WebView2.Core;
+
+sealed class Desktop : Form {
+#if FIXTURE
+    const string NameKey=@"Local\AgentHubTestDesktop";
+    static readonly string Home="http://127.0.0.1:48764/";
+    static readonly string Data=Path.Combine(Path.GetTempPath(),"AgentHubTest-"+Process.GetCurrentProcess().Id);
+#else
+    static readonly string NameKey=AppHome.Name;
+    static readonly string Home="http://127.0.0.1:"+AppHome.Port+"/";
+    static readonly string Data=AppHome.Desktop;
+#endif
+    static readonly Uri Origin=new Uri(Home);
+    static readonly string AppPath=Application.ExecutablePath;
+    static readonly Regex Signal=new Regex(@"\Ahub-v1:(loading|down|ready):([0-9]{1,9})\z");
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd,int show);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window,int attribute,ref int value,int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window,int attribute,out int value,int size);
+    const int ImmersiveDark=20,CaptionColor=35,CaptionText=36;
+    bool darkFrame;
+    string frameTheme="default",frameColor="";
+    bool frameApplied,frameVerified;
+    void ApplyFrame(bool dark){
+        darkFrame=dark;
+        if(!IsHandleCreated||closing)return;
+        bool contrast=SystemInformation.HighContrast;
+        frameTheme=contrast?"contrast":dark?"dark":"light";
+        var caption=dark?Color.FromArgb(22,26,42):Color.FromArgb(42,51,80);
+        frameColor=contrast?"system":ColorTranslator.ToHtml(caption);
+        BackColor=contrast?SystemColors.Window:dark?Color.FromArgb(28,31,44):Color.FromArgb(242,245,252);
+        notice.ForeColor=contrast?SystemColors.WindowText:dark?Color.WhiteSmoke:Color.FromArgb(34,43,70);
+        int buttons=contrast?0:1,bg=contrast?-1:ColorTranslator.ToWin32(caption),
+            fg=contrast?-1:ColorTranslator.ToWin32(Color.FromArgb(244,246,255));
+        frameVerified=frameApplied=false;
+        try{
+            DwmSetWindowAttribute(Handle,ImmersiveDark,ref buttons,4);
+            int set=DwmSetWindowAttribute(Handle,CaptionColor,ref bg,4);
+            int text=DwmSetWindowAttribute(Handle,CaptionText,ref fg,4);
+            frameApplied=set==0&&text==0;
+            int current;
+            frameVerified=frameApplied&&DwmGetWindowAttribute(Handle,CaptionColor,out current,4)==0&&current==bg;
+        }catch(DllNotFoundException){}catch(EntryPointNotFoundException){}
+    }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string value);
+    static readonly int TaskbarReady=RegisterWindowMessage("TaskbarButtonCreated");
+    readonly EventWaitHandle open,quit;
+    readonly System.Windows.Forms.Timer signals=new System.Windows.Forms.Timer{Interval=120};
+    readonly Label notice=new Label {Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Text="正在連接 Agent Hub…"};
+    readonly Indicators indicators;
+    readonly SocialNotifications social=new SocialNotifications(Data,true);
+    readonly Consent consent=new Consent();
+    readonly Service service=new Service();
+    InboxSources inboxSources;
+    Form signIn;
+    bool agreed;
+    readonly System.Windows.Forms.Timer socialTimer=new System.Windows.Forms.Timer{Interval=3000};
+    int hubCount,socialDisplayed=-1;
+    CoreWebView2Controller controller;
+    CoreWebView2 web;
+    bool closing,connecting,loaded;
+    string status="loading";
+    int activations;
+    Desktop(EventWaitHandle show,EventWaitHandle stop){
+        open=show;quit=stop;
+        Text="Agent Hub";Icon=Icon.ExtractAssociatedIcon(AppPath);
+        AutoScaleMode=AutoScaleMode.Dpi;
+        StartPosition=FormStartPosition.CenterScreen;
+        Rectangle area=Screen.PrimaryScreen.WorkingArea;
+        MinimumSize=new Size(420,480);
+        ClientSize=new Size(Math.Min(1200,area.Width*9/10),Math.Min(820,area.Height*9/10));
+        Controls.Add(notice);
+        var handle=Handle;
+        ApplyFrame(false);
+        HandleCreated+=delegate{ApplyFrame(darkFrame);};
+        SystemColorsChanged+=delegate{ApplyFrame(darkFrame);};
+        indicators=new Indicators(this,ShowHub,Retry,ExitUI,OpenTip);
+        indicators.LineTipChanged+=Record;
+        signals.Tick+=delegate{
+            if(quit.WaitOne(0)){ExitUI();return;}
+            if(open.WaitOne(0))ShowHub();
+        };
+        signals.Start();
+        Resize+=delegate{LayoutView();};
+        VisibleChanged+=delegate{if(Visible)ApplyFrame(darkFrame);LayoutView();indicators.Overlay();};
+        Move+=delegate{if(controller!=null)controller.NotifyParentWindowPositionChanged();};
+        Activated+=delegate{indicators.Blink(false);FocusView();};
+        Deactivate+=delegate{lineRequest=null;};
+        FormClosing+=(s,e)=>{
+            if(!closing&&(e.CloseReason==CloseReason.UserClosing||e.CloseReason==CloseReason.None||
+                e.CloseReason==CloseReason.TaskManagerClosing)){
+                e.Cancel=true;Hide();Record();return;
+            }
+            closing=true;Application.ExitThread();
+        };
+        Application.Idle+=Initialize;
+    }
+    void Initialize(object sender,EventArgs e){
+        Application.Idle-=Initialize;
+        StartService();
+        Connect();
+#if !FIXTURE
+        socialTimer.Tick+=PollSocial;
+        socialTimer.Start();
+        PollSocial(this,EventArgs.Empty);
+#endif
+    }
+    async void PollSocial(object sender,EventArgs args){
+        if(closing)return;
+        service.Keep();
+        CheckConsent();
+        if(!agreed)return;
+        indicators.FlushPending(social.UnreadFor);inboxSources.Poll();
+        await social.Poll(ShowSocial);
+    }
+    // Reading other apps starts only after the owner agreed on the page, and stops the moment they take it back.
+    void CheckConsent(){
+        bool now=consent.Social();
+        if(now==agreed)return;
+        agreed=now;
+        if(now)inboxSources=new InboxSources(social,ShowSocial);
+        else{
+            if(signIn!=null)signIn.Close();
+            if(inboxSources!=null){inboxSources.Dispose();inboxSources=null;}
+            foreach(var source in SocialNotifications.Sources){
+                if(social.Enabled(source))social.Command("toggle:"+source);
+                Forget(source);
+            }
+        }
+        ShowSocial(false);
+    }
+    readonly HashSet<string> forgetting=new HashSet<string>();
+    async void Forget(string source){
+        if(!forgetting.Add(source))return;
+        // The browser needs a moment to let go of its folder after the page is closed.
+        for(int i=0;i<20;i++){
+            try{AppHome.Forget(source);break;}
+            catch(IOException){}catch(UnauthorizedAccessException){}
+            await Task.Delay(700);
+        }
+        forgetting.Remove(source);
+        ShowSocial(false);
+    }
+    void SignIn(string source){
+        if(signIn!=null){signIn.Activate();return;}
+        if(!agreed||!social.Enabled(source)||forgetting.Contains(source))return;
+        string name=source=="line"?"LINE":source=="instagram"?"Instagram":source=="messenger"?"Messenger":"Threads";
+        inboxSources.Hold(source,true);
+        signIn=source=="line"?(Form)new LinePairing(Icon):new SocialSignIn(source,name,Icon);
+        signIn.FormClosed+=delegate{
+            var window=signIn as LinePairing;
+            signIn=null;
+            if(closing||inboxSources==null)return;
+            inboxSources.Hold(source,false);
+            if(window!=null&&window.Paired)social.Command("line-sync-resume");
+            ShowSocial(false);
+        };
+        ShowSocial(false);
+        signIn.Show();
+    }
+    async void AskWindows(){
+        try{
+            var access=await Windows.UI.Notifications.Management.UserNotificationListener.Current.RequestAccessAsync();
+            if(access!=Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus.Allowed)
+                using(Process.Start(new ProcessStartInfo("ms-settings:privacy-notifications"){UseShellExecute=true})){}
+        }catch(Exception){}
+    }
+    void ShowSocial(bool pop){
+        if(closing)return;
+        // Notify on a new delivery only, never for a restored inbox or a photo refresh.
+        indicators.Update(hubCount+social.Unread,status,pop);
+        if(pop&&!indicators.Foreground){
+            indicators.Signal("line",social.NewLineAlertCount());
+            indicators.Signal("messenger",social.NewMessengerAlertCount());
+            indicators.Signal("instagram",social.NewInstagramAlertCount());
+        }
+        Record();
+        if(!loaded||web==null)return;
+        try{
+            if(!Local(web.Source))return;
+            // WebView2 can own keyboard focus in a different process. Check the
+            // top-level foreground HWND separately from browser focus.
+            var packet=social.Packet(pop&&indicators.Foreground,pop,agreed,signIn is LinePairing?"line":signIn!=null?"site":null);
+            web.PostWebMessageAsJson(new JavaScriptSerializer{MaxJsonLength=16777216}.Serialize(packet));
+        }catch(COMException){}catch(InvalidOperationException){}
+    }
+    static bool Local(string href){
+        Uri u;
+        return Uri.TryCreate(href,UriKind.Absolute,out u)&&u.Scheme==Origin.Scheme&&u.Host==Origin.Host&&u.Port==Origin.Port
+            &&u.UserInfo==""&&u.AbsolutePath=="/"&&u.Query=="";
+    }
+    void External(string href,bool user){
+        Uri u;
+        if(!user||!Visible||!ContainsFocus||!Uri.TryCreate(href,UriKind.Absolute,out u)||
+            (u.Scheme!="https"&&u.Scheme!="http")||u.UserInfo!=""||u.IsLoopback)return;
+        try{Process.Start(new ProcessStartInfo(u.AbsoluteUri){UseShellExecute=true});}
+        catch(System.ComponentModel.Win32Exception){}
+    }
+    void OpenTip(string source){
+        var key=source==null?null:social.NewestUnread(source);
+        if(key==null||!OpenSocial(key))ShowHub();
+    }
+    bool openingSocial;
+    bool OpenSocial(string key){
+        if(closing||openingSocial)return false;
+        var to=social.Destination(key);
+        if(to==null)return false;
+        openingSocial=true;
+        FollowSocial(to);
+        return true;
+    }
+    async void FollowSocial(SocialNotifications.Target to){
+        string result="failed";
+        try{
+#if FIXTURE
+            await Task.Yield();result="inbox";
+#else
+            if(to.source=="line")result=await Task.Run(()=>LineWindow.Open(to.thread));
+            else{
+                using(Process.Start(new ProcessStartInfo(to.address){UseShellExecute=true})){}
+                result=to.exact?"opened":"inbox";
+            }
+#endif
+        }catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}
+         catch(COMException){}catch(IOException){}
+        openingSocial=false;
+        if(closing)return;
+        try{social.Opened(to,result);}
+        catch(IOException){social.State="error";}catch(UnauthorizedAccessException){social.State="error";}
+        ShowSocial(false);
+        if(result=="failed"&&!Visible)ShowHub();
+        if(!loaded||web==null)return;
+        try{web.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new{type="hub-social-opened",source=to.source,result=result}));}
+        catch(COMException){}catch(InvalidOperationException){}
+    }
+    void StartService(){
+#if !FIXTURE
+        service.Start();
+#endif
+    }
+#if FIXTURE
+    static bool Healthy(){
+        try{
+            var req=(HttpWebRequest)WebRequest.Create(Home+"health");
+            req.Proxy=null;req.AllowAutoRedirect=false;req.Timeout=1400;req.ReadWriteTimeout=1400;
+            using(var resp=(HttpWebResponse)req.GetResponse())
+            using(var s=new StreamReader(resp.GetResponseStream()))return s.ReadToEnd().Contains("\"service\":\"agent-hub\"");
+        }catch(WebException){return false;}catch(IOException){return false;}
+    }
+#else
+    static bool Healthy(){return Service.Healthy();}
+#endif
+    void LayoutView(){
+        if(controller!=null){
+            bool active=Visible&&WindowState!=FormWindowState.Minimized;
+            if(active)controller.Bounds=ClientRectangle;
+            controller.IsVisible=active;
+        }
+        Record();
+    }
+    void FocusView(){
+        if(controller!=null&&controller.IsVisible&&ContainsFocus)
+            controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+    }
+    void ShowHub(){
+        if(closing)return;
+        activations++;
+        if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+        if(!Visible)Show();
+        // STARTUPINFO can override the first WinForms Show when started by a hidden shortcut.
+        if(!IsWindowVisible(Handle))ShowWindow(Handle,5);
+        Activate();SetForegroundWindow(Handle);FocusView();
+        if(status=="down")Retry();
+        indicators.Overlay();Record();
+    }
+    void Retry(){
+        if(connecting||closing)return;
+        StartService();
+        if(!loaded)Connect();
+        // A loaded page already has EventSource reconnection. Do not reload over a draft.
+    }
+    void SetStatus(string next,int count){
+        status=next;
+        hubCount=count;
+        indicators.Update(count+social.Unread,status);
+        Record();
+    }
+    void Record(){
+        if(indicators==null||closing)return;
+        try{
+            Directory.CreateDirectory(Data);
+            string path=Path.Combine(Data,"status.json");
+            var state=String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "{{\"pid\":{0},\"visible\":{1},\"state\":\"{2}\",\"unread\":{3},\"activations\":{4},\"overlay\":{5},\"viewVisible\":{6},\"socialState\":\"{7}\",\"socialCount\":{8},\"socialUnread\":{9},\"socialDisplayed\":{10}}}",
+                Process.GetCurrentProcess().Id,IsWindowVisible(Handle)?"true":"false",status,indicators.Count,activations,
+                indicators.OverlayResult.HasValue?indicators.OverlayResult.Value.ToString():"null",
+                controller!=null&&controller.IsVisible?"true":"false",social.State,social.Count,social.Unread,socialDisplayed);
+            var sources=new JavaScriptSerializer().Serialize(social.Diagnostics());
+            var frame=new JavaScriptSerializer().Serialize(new{theme=frameTheme,color=frameColor,applied=frameApplied,verified=frameVerified});
+            string lifecycle=String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                ",\"lineTipRequests\":{0},\"lineTipShown\":{1},\"lineTipClosed\":{2},\"lineTipFailed\":{3}",
+                indicators.LineTipRequests,indicators.LineTipShown,indicators.LineTipClosed,indicators.LineTipFailed);
+            lifecycle+=String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                ",\"messengerTipRequests\":{0},\"messengerTipShown\":{1},\"messengerTipClosed\":{2},\"messengerTipFailed\":{3}",
+                indicators.MessengerTipRequests,indicators.MessengerTipShown,indicators.MessengerTipClosed,indicators.MessengerTipFailed);
+            lifecycle+=String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                ",\"instagramTipRequests\":{0},\"instagramTipShown\":{1},\"instagramTipClosed\":{2},\"instagramTipFailed\":{3}",
+                indicators.InstagramTipRequests,indicators.InstagramTipShown,indicators.InstagramTipClosed,indicators.InstagramTipFailed);
+            File.WriteAllText(path,state.Substring(0,state.Length-1)+lifecycle+",\"frame\":"+frame+",\"inbox\":"+sources+"}",new UTF8Encoding(false));
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    volatile string lineRequest;
+    bool readingLine;
+    async void RecentLine(CoreWebView2 view,string request,string key){
+        if(!loaded||!Visible||!indicators.Foreground||closing||view!=web)return;
+        var q=social.LineThread(key);
+        var result=new LineTiming.Result(q==null?"identity":"busy");
+        if(q!=null&&!readingLine){
+            readingLine=true;
+            lineRequest=request;
+            try{
+#if FIXTURE
+                await Task.Yield();
+                result=new LineTiming.Result("unavailable");
+#else
+                result=await Task.Run(()=>RelayTime.ReadOnRequest(q,()=>lineRequest!=request));
+#endif
+            }catch(Exception){result=new LineTiming.Result("unavailable");}
+            finally{readingLine=false;}
+            if(lineRequest!=request||closing)return;
+            lineRequest=null;
+            var current=social.LineThread(key);
+            if(current==null||q.version!=current.version||q.title!=current.title||q.thread!=current.thread)
+                result=new LineTiming.Result("changed");
+        }
+        try{
+            if(closing||view!=web||!loaded||!Visible||!indicators.Foreground||!Local(view.Source))return;
+            view.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new{
+                type="hub-line-recent",request=request,key=key,state=result.state,partial=result.partial,
+                messages=result.state=="ok"?result.incoming:null
+            }));
+        }catch(COMException){}catch(InvalidOperationException){}
+    }
+    void Wire(CoreWebView2 view){
+        view.Settings.AreHostObjectsAllowed=false;
+        view.Settings.IsWebMessageEnabled=true;
+        view.Settings.IsPasswordAutosaveEnabled=false;
+        view.Settings.IsGeneralAutofillEnabled=false;
+        view.Settings.AreDevToolsEnabled=false;
+        view.Settings.IsStatusBarEnabled=false;
+        view.Settings.IsSwipeNavigationEnabled=false;
+        view.Settings.IsPinchZoomEnabled=true;
+        view.Settings.AreBrowserAcceleratorKeysEnabled=false;
+        view.NavigationStarting+=(s,e)=>{
+            lineRequest=null;
+            if(!Local(e.Uri)){e.Cancel=true;External(e.Uri,e.IsUserInitiated);}
+        };
+        view.NewWindowRequested+=(s,e)=>{e.Handled=true;External(e.Uri,e.IsUserInitiated);};
+        view.LaunchingExternalUriScheme+=(s,e)=>{e.Cancel=true;};
+        view.PermissionRequested+=(s,e)=>{
+            if(!Visible||!Local(e.Uri)||!e.IsUserInitiated||
+              (e.PermissionKind!=CoreWebView2PermissionKind.Microphone&&e.PermissionKind!=CoreWebView2PermissionKind.ClipboardRead))
+                e.State=CoreWebView2PermissionState.Deny;
+        };
+        view.WebMessageReceived+=(s,e)=>{
+            if(!Local(e.Source)||!Local(view.Source)||view!=web)return;
+            string text;
+            try{text=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
+            if(text=="hub-theme-v1:dark"||text=="hub-theme-v1:light"){
+                ApplyFrame(text=="hub-theme-v1:dark");Record();return;
+            }
+            if(text!=null&&text.Length<=96&&text.StartsWith("social:")){
+                if(text=="social:hello"){ShowSocial(false);return;}
+#if !FIXTURE
+                if(text=="social:consent"){CheckConsent();return;}
+                if(!agreed)return;
+#endif
+                if(text.StartsWith("social:images:")&&social.Receipt(text)){Record();return;}
+                if(text=="social:displayed:"+social.Count){socialDisplayed=social.Count;Record();return;}
+                if(text.StartsWith("social:line-close:")){
+                    if(text=="social:line-close:"+lineRequest)lineRequest=null;
+                    return;
+                }
+                var request=Regex.Match(text,@"\Asocial:line-recent:([0-9a-f]{16}):(inbox-[0-9a-f]{32}|line-\d{1,10}-\d{1,20})\z");
+                if(request.Success){RecentLine(view,request.Groups[1].Value,request.Groups[2].Value);return;}
+                if(!loaded||!Visible||!ContainsFocus)return;
+                if(text.StartsWith("social:open:")){OpenSocial(text.Substring(12));return;}
+                if(text=="social:windows"){AskWindows();return;}
+                if(text.StartsWith("social:login:")&&SocialNotifications.Sources.Contains(text.Substring(13))){SignIn(text.Substring(13));return;}
+                if(text.StartsWith("social:logout:")&&SocialNotifications.Sources.Contains(text.Substring(14))){
+                    string gone=text.Substring(14);
+                    if(signIn!=null)return;
+                    if(gone=="line")social.Command("line-sync-pause");
+                    else if(social.Enabled(gone))social.Command("toggle:"+gone);
+                    inboxSources.Reset(gone);
+                    Forget(gone);return;
+                }
+                try{
+                    if(social.Command(text.Substring(7))){
+                        if(text.StartsWith("social:rule:")&&inboxSources!=null)inboxSources.CancelScan();
+                        if(text.StartsWith("social:toggle:")&&inboxSources!=null)inboxSources.Reset(text.Substring(14));
+                        if(text=="social:recheck-ig"&&inboxSources!=null)inboxSources.Reset("instagram");
+                        ShowSocial(false);
+                    }
+                }
+                catch(IOException){social.State="error";ShowSocial(false);}
+                catch(UnauthorizedAccessException){social.State="error";ShowSocial(false);}
+                return;
+            }
+            if(text==null||text.Length>40)return;
+            var match=Signal.Match(text);
+            if(!match.Success)return;
+            SetStatus(match.Groups[1].Value,Int32.Parse(match.Groups[2].Value));
+        };
+        view.NavigationCompleted+=(s,e)=>{
+            if(view!=web)return;
+            socialDisplayed=-1;
+            loaded=e.IsSuccess&&Local(view.Source);
+            if(!loaded){SetStatus("down",hubCount);return;}
+            notice.Hide();FocusView();ShowSocial(false);
+        };
+        view.ProcessFailed+=(s,e)=>{
+            if(view!=web||closing)return;
+            if(e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited||
+                e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited){
+                BeginInvoke(new Action(()=>{
+                    if(view!=web||closing)return;
+                    loaded=false;web=null;var stale=controller;controller=null;
+                    try{stale.Close();}catch(COMException){}
+                    SetStatus("down",hubCount);
+                    notice.Text="網頁程序已中斷，請從系統匣重新連線。";notice.Show();
+                }));
+            }
+        };
+    }
+    async void Connect(){
+        if(connecting||closing)return;
+        connecting=true;
+        SetStatus("loading",hubCount);
+        try{
+            for(int i=0;i<60&&!closing;i++){
+                bool ok=await Task.Run((Func<bool>)Healthy);
+                if(closing)return;
+                if(!ok){
+                    if(service.Problem!=null)break;
+                    await Task.Delay(i<20?150:750);continue;
+                }
+                if(controller==null){
+                    var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Data,"Profile"));
+                    if(closing)return;
+                    controller=await env.CreateCoreWebView2ControllerAsync(Handle);
+                    controller.Bounds=ClientRectangle;
+                    LayoutView();
+                    web=controller.CoreWebView2;
+                    Wire(web);
+                }
+                web.Navigate(Home);return;
+            }
+            if(!closing)throw new TimeoutException();
+        }catch(Exception ex){
+            if(!closing){
+                notice.Text=(service.Problem??"Agent Hub 沒有回應。")+"\n"+
+                    (ex is WebView2RuntimeNotFoundException?"這台電腦缺少 Microsoft Edge WebView2，請先安裝。":"修正後從系統匣選「重新連線」。");
+                notice.Show();
+                SetStatus("down",hubCount);
+            }
+        }finally{connecting=false;}
+    }
+    void ExitUI(){closing=true;Application.ExitThread();}
+    protected override void WndProc(ref Message msg){
+        base.WndProc(ref msg);
+        if(msg.Msg==TaskbarReady&&indicators!=null){indicators.Overlay();Record();}
+    }
+    protected override void Dispose(bool disposing){
+        if(disposing&&!IsDisposed){
+            closing=true;signals.Dispose();socialTimer.Dispose();
+            if(signIn!=null)signIn.Dispose();
+            if(inboxSources!=null)inboxSources.Dispose();
+            if(controller!=null){controller.Close();controller=null;}
+            if(indicators!=null)indicators.Dispose();
+            service.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+    static void Forward(){
+        foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(AppPath))){
+            using(p){
+                try{
+                    if(p.Id!=Process.GetCurrentProcess().Id&&String.Equals(p.MainModule.FileName,AppPath,StringComparison.OrdinalIgnoreCase))
+                        AllowSetForegroundWindow(p.Id);
+                }catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+            }
+        }
+    }
+    [STAThread] static int Main(string[] args){
+        string action=args.Length==0?"show":args[0];
+        if(args.Length>1||(action!="show"&&action!="--background"&&action!="--exit"&&action!="--probe"))return 64;
+        bool first;
+        using(var gate=new Mutex(true,NameKey,out first))
+        using(var open=new EventWaitHandle(false,EventResetMode.AutoReset,NameKey+"Show"))
+        using(var quit=new EventWaitHandle(false,EventResetMode.AutoReset,NameKey+"Stop")){
+            if(action=="--probe")return first?10:0;
+            if(action=="--exit"){if(!first)quit.Set();return 0;}
+            if(!first){if(action=="show"){Forward();open.Set();}return 0;}
+            SetProcessDpiAwarenessContext(new IntPtr(-4));
+            SetCurrentProcessExplicitAppUserModelID("AgentHub.Desktop");
+            // Never open a framework error dialog during sign-in or in the background.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException+=(s,e)=>{
+                try{
+                    Directory.CreateDirectory(Data);
+                    File.WriteAllText(Path.Combine(Data,"desktop-error.log"),DateTimeOffset.Now.ToString("o")+" "+
+                        e.Exception.GetType().Name+" "+e.Exception.StackTrace);
+                }catch{}
+                Application.ExitThread();
+            };
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            using(var window=new Desktop(open,quit)){
+                if(action=="show")open.Set();
+                Application.Run();
+            }
+        }
+        return 0;
+    }
+}

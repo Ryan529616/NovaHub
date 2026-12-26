@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Web.Script.Serialization;
+
+// A separate, atomic DPAPI envelope per source. Only retained notifications
+// and matched incoming LINE and IG text, never UIA handles or a whole LINE page.
+sealed class NotificationHistory {
+    internal const int Limit=512;
+    internal sealed class Entry {
+        public string key,title,preview,windowsKey,threadKey,igRecipient;
+        public string lineSync,lineId,lineBody;
+        public string messengerBody;
+        public string igId,igBody;
+        public long messengerOrder;
+        public int lineBatch,lineAttempts,lineOrder;
+        public long lineAfter,lineRetry;
+        public long at,sourceAt,clockCheckAt;
+        public MessengerTiming.Window ageWindow;
+        public long nativeAt,windowsAt,firstSeenAt;
+        public bool observed,screenClock;
+        public int resolution;
+        public bool dayOnly,estimated,listOnly,igRoute;
+        public int nativeCount;
+        public bool unread,imported,paired,group,business;
+    }
+    internal sealed class Mark {
+        public string digest;
+        public int count;
+        public long at;
+    }
+    internal sealed class Record {
+        public int version=1;
+        public int clockVersion;
+        public List<Entry> entries=new List<Entry>();
+        public Dictionary<string,Mark> pending=new Dictionary<string,Mark>();
+        public Dictionary<string,string> choices=new Dictionary<string,string>();
+        public Dictionary<string,string> igNames=new Dictionary<string,string>();
+        public Dictionary<string,string> igDisplayNames=new Dictionary<string,string>();
+        public List<string> igGroups=new List<string>();
+        public List<string> windows=new List<string>();
+        public long last;
+        public long lineSince;
+        public bool pauseSync;
+        public long instagramSince;
+    }
+    readonly string folder;
+    readonly Dictionary<string,Record> data=new Dictionary<string,Record>();
+    readonly HashSet<string> unreadable=new HashSet<string>();
+    readonly HashSet<string> errors=new HashSet<string>();
+    internal bool InstagramPaused {get{return data["instagram"].pauseSync;} set{data["instagram"].pauseSync=value;}}
+    internal long InstagramSince {get{return data["instagram"].instagramSince;} set{data["instagram"].instagramSince=value;}}
+    internal static string InstagramMessage(string viewer,string thread,string message){
+        return Digest("ig-message\n"+viewer+"\n"+thread+"\n"+message);
+    }
+    internal int Loaded;
+    internal bool Error {get{return errors.Count!=0;}}
+    internal bool NeedsClocks(string source){return data[source].clockVersion==0&&data[source].entries.Count!=0;}
+    internal Dictionary<string,long> Last {get{return data.ToDictionary(p=>p.Key,p=>p.Value.last);}}
+    internal string FileFor(string source){
+        if(!SocialNotifications.Sources.Contains(source))throw new ArgumentException("source");
+        return Path.Combine(folder,"previews-"+source+".bin");
+    }
+    static byte[] Purpose(string source){return Encoding.UTF8.GetBytes("AgentHub/Preview/1/"+source);}
+    static string Digest(string input){
+        using(var sha=SHA256.Create())return Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(input)));
+    }
+    internal NotificationHistory(string directory){folder=directory;}
+    internal void Load(string source,List<SocialItem> rows,HashSet<string> seen){
+        var file=FileFor(source);
+        data[source]=new Record();
+        if(!File.Exists(file))return;
+        try{
+            if(new FileInfo(file).Length>(source=="line"?16777216:4194304))throw new InvalidDataException();
+            var plain=ProtectedData.Unprotect(File.ReadAllBytes(file),Purpose(source),DataProtectionScope.CurrentUser);
+            Record saved;
+            try{saved=new JavaScriptSerializer{MaxJsonLength=source=="line"||source=="instagram"?16777216:4194304}.Deserialize<Record>(Encoding.UTF8.GetString(plain));}
+            finally{Array.Clear(plain,0,plain.Length);}
+            if(saved==null||saved.version!=1||saved.entries==null||saved.windows==null||saved.pending==null||
+               saved.igNames==null||saved.igDisplayNames==null||saved.igGroups==null||saved.choices==null||
+               saved.entries.Count>Limit||saved.entries.Any(x=>x==null||String.IsNullOrEmpty(x.key)||
+               !(x.key.StartsWith(source+"-")||x.key.StartsWith("inbox-"))||x.title==null||x.preview==null)||
+               saved.entries.Select(x=>x.key).Distinct().Count()!=saved.entries.Count)throw new InvalidDataException();
+            data[source]=saved;
+            seen.UnionWith(saved.windows.Where(k=>k!=null&&k.StartsWith(source+"-")));
+            foreach(var x in saved.entries){
+                rows.Add(new SocialItem{source=source,key=x.key,title=x.title,preview=x.preview,at=x.at,sourceAt=x.sourceAt,dayOnly=x.dayOnly,clockCheckAt=x.clockCheckAt,
+                    lineSync=x.lineSync,lineId=x.lineId,lineBody=x.lineBody,lineBatch=x.lineBatch,lineAttempts=x.lineAttempts,
+                    lineOrder=x.lineOrder,lineAfter=x.lineAfter,lineRetry=x.lineRetry,
+                    igId=x.igId,igBody=x.igBody,messengerBody=x.messengerBody,messengerOrder=x.messengerOrder,
+                    nativeAt=x.nativeAt,windowsAt=x.windowsAt,firstSeenAt=x.firstSeenAt,observed=x.observed,resolution=x.resolution,screenClock=x.screenClock,
+                    unread=x.unread,imported=x.imported,paired=x.paired,nativeCount=x.nativeCount,windowsKey=x.windowsKey,threadKey=x.threadKey,
+                    group=x.group,business=x.business,estimated=x.estimated,listOnly=x.listOnly,
+                    igRoute=source=="instagram"&&x.igRoute&&x.threadKey!=null,igRecipient=x.igRecipient});
+                InboxTime.Restore(rows[rows.Count-1]);
+                if(source=="messenger"){
+                    var item=rows[rows.Count-1];
+                    item.ageWindow=MessengerTiming.Restored(item,x.ageWindow);
+                }
+                if(x.key.StartsWith(source+"-"))seen.Add(x.key);
+                if(x.windowsKey!=null)seen.Add(x.windowsKey);
+            }
+            Loaded+=saved.entries.Count;
+        }catch(Exception){
+            // Do not overwrite a damaged or inaccessible archive with a partial snapshot.
+            unreadable.Add(source);errors.Add(source);
+        }
+    }
+    internal static string Key(InboxRow r){return Digest((r.IsGroup?"g":"d")+"\n"+r.id);}
+    internal static string InstagramAccount(string id){
+        if(String.IsNullOrEmpty(id)||id.Length<4||id.Length>24||id[0]=='0'||id.Any(c=>c<'0'||c>'9'))return null;
+        return Digest("instagram-viewer\n"+id);
+    }
+    internal static string TemporaryName(string hash){
+        var code=Convert.FromBase64String(Digest("label\n"+hash));
+        return "IG 私訊 "+BitConverter.ToString(code,0,3).Replace("-","");
+    }
+    internal void LinkInstagram(SocialItem item,string hash){
+        var choices=data["instagram"].choices;
+        string old;
+        if(choices.TryGetValue(item.key,out old)){
+            if(old=="ignore"||!choices.ContainsKey(hash))choices[hash]=old;
+            choices.Remove(item.key);
+        }
+        item.igRoute=true;item.threadKey=hash;
+    }
+    internal string InstagramName(string hash){
+        string name;return data["instagram"].igNames.TryGetValue(hash,out name)?name:null;
+    }
+    internal string InstagramDisplayName(string hash){
+        string name;return data["instagram"].igDisplayNames.TryGetValue(hash,out name)?name:null;
+    }
+    // An observed list title is distinct from an explicit local override.
+    internal bool UpdateInstagramDisplayName(string hash,string name){
+        if(InstagramDisplayName(hash)==name)return false;
+        data["instagram"].igDisplayNames[hash]=name;
+        return true;
+    }
+    internal bool InstagramGroup(string hash){return data["instagram"].igGroups.Contains(hash);}
+    internal void MoveInstagramListKey(string from,string to){
+        var d=data["instagram"];
+        string rule;
+        if(d.choices.TryGetValue(from,out rule)){
+            if(rule=="ignore"||!d.choices.ContainsKey(to))d.choices[to]=rule;
+            d.choices.Remove(from);
+        }
+        Mark mark;
+        if(d.pending.TryGetValue(from,out mark)){
+            if(!d.pending.ContainsKey(to)||d.pending[to].at<mark.at)d.pending[to]=mark;
+            d.pending.Remove(from);
+        }
+    }
+    internal void SetInstagram(string hash,string name,bool group){
+        var d=data["instagram"];
+        if(String.IsNullOrEmpty(name))d.igNames.Remove(hash);
+        else d.igNames[hash]=name;
+        d.igGroups.Remove(hash);
+        if(group)d.igGroups.Add(hash);
+    }
+    internal string Choice(string source,string scope){
+        string choice;
+        return data[source].choices.TryGetValue(scope,out choice)?choice:null;
+    }
+    internal Dictionary<string,string> Choices(string source){
+        return new Dictionary<string,string>(data[source].choices);
+    }
+    internal void Choose(string source,string scope,string action){
+        var choices=data[source].choices;
+        if(action=="auto")choices.Remove(scope);
+        else choices[scope]=action;
+    }
+    internal long LineSince {get{return data["line"].lineSince;}set{data["line"].lineSince=value;}}
+    internal bool LinePaused {get{return data["line"].pauseSync;}set{data["line"].pauseSync=value;}}
+    internal Mark LastLine(InboxRow r){
+        Mark m;
+        return data["line"].pending.TryGetValue(Key(r),out m)?m:null;
+    }
+    internal bool Observe(string source,InboxRow r,long now,out bool dirty){
+        var marks=data[source].pending;
+        string id=Key(r);
+        dirty=false;
+        if(!r.unread){dirty=marks.Remove(id);return false;}
+        var digest=Digest(r.preview);
+        Mark last;
+        if(marks.TryGetValue(id,out last)&&(last.count>r.count&&r.count>0||last.digest==digest&&last.count>=r.count)){
+            if(last.count!=r.count){last.count=r.count;last.digest=digest;dirty=true;}
+            return false;
+        }
+        marks[id]=new Mark{digest=digest,count=r.count,at=now};
+        dirty=true;
+        if(marks.Count>4096)marks.Remove(marks.OrderBy(x=>x.Value.at).First().Key);
+        return true;
+    }
+    internal void Received(string source,long at){data[source].last=Math.Max(data[source].last,at);}
+    internal void Save(string source,List<SocialItem> rows,HashSet<string> seen){
+        if(unreadable.Contains(source))return;
+        var file=FileFor(source);
+        var temp=file+".new";
+        try{
+            var state=data[source];
+            state.clockVersion=1;
+            state.entries=rows.Where(x=>x.source==source).Select(x=>new Entry{key=x.key,title=x.title,preview=x.preview,clockCheckAt=x.clockCheckAt,
+                lineSync=x.lineSync,lineId=x.lineId,lineBody=x.lineBody,lineBatch=x.lineBatch,lineAttempts=x.lineAttempts,
+                lineOrder=x.lineOrder,lineAfter=x.lineAfter,lineRetry=x.lineRetry,
+                igId=x.igId,igBody=x.igBody,messengerBody=x.messengerBody,messengerOrder=x.messengerOrder,
+                ageWindow=source=="messenger"?x.ageWindow:null,
+                nativeAt=x.nativeAt,windowsAt=x.windowsAt,firstSeenAt=x.firstSeenAt,observed=x.observed,resolution=x.resolution,screenClock=x.screenClock,
+                unread=x.unread,at=x.at,sourceAt=x.sourceAt,dayOnly=x.dayOnly,nativeCount=x.nativeCount,imported=x.imported,paired=x.paired,windowsKey=x.windowsKey,threadKey=x.threadKey,
+                business=x.business,group=x.group,estimated=x.estimated,listOnly=x.listOnly,igRoute=x.igRoute,igRecipient=x.igRecipient}).ToList();
+            var liveScopes=new HashSet<string>(state.entries.Select(x=>x.threadKey??x.key));
+            foreach(string k in state.choices.Keys.Where(k=>!liveScopes.Contains(k)).ToList())state.choices.Remove(k);
+            foreach(string k in state.igNames.Keys.Where(k=>!liveScopes.Contains(k)).ToList())state.igNames.Remove(k);
+            foreach(string k in state.igDisplayNames.Keys.Where(k=>!liveScopes.Contains(k)).ToList())state.igDisplayNames.Remove(k);
+            state.igGroups.RemoveAll(k=>!liveScopes.Contains(k));
+            state.windows=seen.Where(k=>k.StartsWith(source+"-")).ToList();
+            var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer{MaxJsonLength=source=="line"||source=="instagram"?16777216:4194304}.Serialize(state));
+            try{
+                var encrypted=ProtectedData.Protect(bytes,Purpose(source),DataProtectionScope.CurrentUser);
+                Directory.CreateDirectory(folder);
+                File.WriteAllBytes(temp,encrypted);
+                if(File.Exists(file))File.Replace(temp,file,null);
+                else File.Move(temp,file);
+                errors.Remove(source);
+            }finally{Array.Clear(bytes,0,bytes.Length);}
+        }catch(Exception){errors.Add(source);}
+        finally{try{if(File.Exists(temp))File.Delete(temp);}catch(Exception){errors.Add(source);}}
+    }
+    internal void Clear(string source){
+        var file=FileFor(source);
+        data[source]=new Record();
+        try{
+            if(File.Exists(file))File.Delete(file);
+            if(File.Exists(file+".new"))File.Delete(file+".new");
+            unreadable.Remove(source);errors.Remove(source);
+        }catch(Exception){errors.Add(source);}
+    }
+}
