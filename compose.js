@@ -1,6 +1,6 @@
 import {ref,computed,onUnmounted,watch} from 'vue'
 import {useUpload} from './files'
-export function useOutgoing(current,draft,mode){
+export function useOutgoing(current,draft,mode,privateDrafts=new Map()){
   const state=new Map(),busy=ref({}),failed=ref({}),pendingByRoom=new Map()
   function get(id){
     if(!state.has(id))state.set(id,useUpload(true))
@@ -16,6 +16,9 @@ export function useOutgoing(current,draft,mode){
   function forget(id){try{localStorage.removeItem('hub.draft.'+id)}catch{}}
   function save(id,text,style){
     if(!id||id==='sandbox')return
+    // Empty text can be undone. Only explicit discard or a successful send
+    // ends this protection and replaces the corresponding input element.
+    if(privateDrafts.has(id))return
     if(!text)return forget(id)
     try{localStorage.setItem('hub.draft.'+id,JSON.stringify({draft:text,mode:style}))}catch{}
   }

@@ -113,6 +113,10 @@
 #community-host{height:100%;display:block}
 .returnBar{display:none}
 .hub-frame.communal .owner-desk{display:none}
+/* An added page lies over the chat. The chat keeps its place, its draft and its scroll position. */
+.own-pages{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;background:var(--paper)}
+.paging .shell>:is(.owner-desk,.col-split,.room-details){visibility:hidden}
+@media(min-width:736px){.paging .shell>aside{visibility:hidden}}
 .community-directory .community-space-row,.community-directory .community-channel{
   display:flex;width:100%;min-width:0;align-items:center;text-align:left;justify-content:flex-start;
   gap:8px;padding:7px 10px;border-radius:9px;color:var(--muted);font-size:14px;line-height:20px

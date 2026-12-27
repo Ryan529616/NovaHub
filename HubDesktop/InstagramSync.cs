@@ -154,7 +154,8 @@ sealed partial class SocialNotifications {
                     rows.Add(item);run.Add(item);
                     if(live){
                         igAdded++;history.Received("instagram",e.at);
-                        if(!d.muted&&item.ignored==null&&(arrivalKey==null||e.at>=arrivalAt)){
+                        history.ApplyChoice(item,page.ViewerKey);
+                        if(!d.muted&&!item.muted&&item.ignored==null&&(arrivalKey==null||e.at>=arrivalAt)){
                             arrivalKey=item.key;arrivalAt=e.at;pop=true;
                         }
                     }

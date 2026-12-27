@@ -1,7 +1,10 @@
 <script setup>
+import {english,tr} from './language'
+const plans={claude:'Claude subscription',codex:'ChatGPT plan',neon:'Google account via Antigravity CLI'}
 import {RotateCw,ArrowUpRight} from 'lucide-vue-next'
 import Face from './Face.vue'
 import {coders,coderState} from './setup'
+import {isLocal} from './desktopLayout'
 defineProps({programs:Object,busy:Boolean,only:String})
 const emit=defineEmits(['login','check'])
 </script>
@@ -9,11 +12,11 @@ const emit=defineEmits(['login','check'])
   <div class="coders">
     <div v-for="(c,id) in coders" v-show="!only||only===id" :key="id" class="coder">
       <Face :who="id"/>
-      <span><b>{{c.name}}</b><small :class="coderState(id,programs).tone">{{coderState(id,programs).text}}<template v-if="coderState(id,programs).tone!=='warn'">，{{c.plan}}</template></small></span>
-      <button v-if="coderState(id,programs).action==='login'" type="button" class="flat" :disabled="busy" @click="emit('login',id)">登入</button>
-      <a v-else-if="coderState(id,programs).action==='install'" class="flat" :href="c.site" target="_blank" rel="noreferrer">安裝說明<ArrowUpRight/></a>
+      <span><b>{{c.name}}</b><small :class="coderState(id,programs,english).tone">{{coderState(id,programs,english).text}}<template v-if="coderState(id,programs,english).tone!=='warn'">{{english?' · '+plans[id]:'，'+c.plan}}</template></small></span>
+      <button v-if="coderState(id,programs,english).action==='login'&&isLocal" type="button" class="flat" :disabled="busy" @click="emit('login',id)">{{tr('登入','Sign in')}}</button>
+      <a v-else-if="coderState(id,programs,english).action==='install'" class="flat" :href="c.site" target="_blank" rel="noreferrer">{{tr('安裝說明','Install')}}<ArrowUpRight/></a>
     </div>
-    <button type="button" class="flat check" :disabled="busy" @click="emit('check')"><RotateCw/>重新檢查</button>
+    <button type="button" class="flat check" :disabled="busy" @click="emit('check')"><RotateCw/>{{tr('重新檢查','Check again')}}</button>
   </div>
 </template>
 <style scoped>

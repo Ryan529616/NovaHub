@@ -1,17 +1,19 @@
 <script setup>
-import {notices} from './setup'
+import {english,tr} from './language'
+import {computed} from 'vue'
+import {notices,enNotices} from './setup'
 const props=defineProps({kind:String,on:Boolean,busy:Boolean})
 const emit=defineEmits(['agree','withdraw'])
-const text=notices[props.kind]
+const text=computed(()=>(english.value?enNotices:notices)[props.kind])
 </script>
 <template>
   <details class="consent" :open="false">
-    <summary><span><b>{{text.title}}</b><small>{{on?'已開啟':'未開啟'}}</small></span></summary>
+    <summary><span><b>{{text.title}}</b><small>{{on?tr('已開啟','On'):tr('未開啟','Off')}}</small></span></summary>
     <p>{{text.does}}</p>
     <p class="risk">{{text.risk}}</p>
     <p>{{text.keeps}}</p>
-    <button v-if="on" type="button" class="flat" :disabled="busy" @click="emit('withdraw')">關閉</button>
-    <button v-else type="button" class="primary" :disabled="busy" @click="emit('agree')">我了解風險，開啟</button>
+    <button v-if="on" type="button" class="flat" :disabled="busy" @click="emit('withdraw')">{{tr('關閉','Turn off')}}</button>
+    <button v-else type="button" class="primary" :disabled="busy" @click="emit('agree')">{{tr('我了解風險，開啟','I understand the risks. Turn on')}}</button>
   </details>
 </template>
 <style scoped>

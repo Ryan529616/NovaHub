@@ -162,6 +162,7 @@ sealed class SocialItem {
     public string conversation;
     internal bool igRoute;
     internal string igRecipient;
+    internal string igPhotoOwner;
     public bool igPending,igGroup;
     public string igName,igLabel;
     public int igSummaryCount;
@@ -192,6 +193,8 @@ sealed class SocialItem {
     public int resolution;
     public bool dayOnly,estimated,listOnly;
     public bool unread;
+    public bool pinned,muted;
+    public long remindAt;
     internal bool paired;
 }
 
@@ -311,6 +314,7 @@ sealed partial class SocialNotifications {
     internal readonly LinePhotoMemory LinePhotos=new LinePhotoMemory();
     readonly ToastPhotos cache;
     readonly LinePreviewPhotos lineArchive;
+    readonly Dictionary<string,PreviewPhotos> inboxArchives=new Dictionary<string,PreviewPhotos>();
     int linePhotosLinked;
     internal readonly LineRefreshPlan lineRefresh;
     internal readonly LineTiming lineTiming=new LineTiming();
@@ -383,6 +387,7 @@ sealed partial class SocialNotifications {
             linePhotosSaved=lineArchive.Count,linePhotosRestored=lineArchive.Restored,linePhotosLinked,linePhotosError=lineArchive.Error,
             linePhotosMissing=rows.Count(i=>i.source=="line"&&i.ignored==null&&i.avatar==null),lineRefresh=lineRefresh.Diagnostics(),
             listPhotos=icons.ToDictionary(p=>p.Key,p=>p.Value.Count),
+            inboxPhotos=inboxArchives.ToDictionary(p=>p.Key,p=>new {saved=p.Value.Count,restored=p.Value.Restored,error=p.Value.Error}),
             attached=rows.Count(x=>x.avatar!=null),latest=rows.Count>0&&rows[0].avatar!=null,rendered=rendered,
             instagramLogoReference=instagram.HasLogo,lineInMemory=LinePhotos.Count,cacheRestored=restored,cacheError=cacheError,
             photoSources=rows.Where(x=>x.avatarKind!=null).GroupBy(x=>x.avatarKind).ToDictionary(g=>g.Key,g=>g.Count())};
@@ -415,8 +420,17 @@ sealed partial class SocialNotifications {
             lineArchive.Restore(rows);
             lineArchive.Sync(rows);
         }
+        foreach(var source in new[]{"threads","messenger","instagram"}){
+            var archive=new PreviewPhotos(folder,source);
+            inboxArchives[source]=archive;
+            if(!Enabled(source)){archive.Clear();continue;}
+            if(history.Error)continue;
+            archive.Restore(rows);
+            archive.Sync(rows);
+        }
         foreach(var item in rows)NotificationRules.Classify(item,history);
         Trim();
+        ApplyChoices();
         if(!history.Error)foreach(var source in Sources.Where(Enabled))
             if(history.NeedsClocks(source))history.Save(source,rows,seen);
     }
@@ -437,14 +451,16 @@ sealed partial class SocialNotifications {
         return m.Success?Int32.Parse(m.Groups["n"].Value):0;
     }
     void PrepareConversations(){
+        ApplyChoices();
         // Alias a verified thread by an existing, non-identifying notification
         // key. Never send the persistent thread hash or the LINE row token.
         foreach(var group in rows.Where(i=>i.threadKey!=null).GroupBy(i=>new {i.source,i.threadKey})){
-            string alias=(group.LastOrDefault(x=>x.lineId==null||x.nativeCount>0)??group.Last()).key;
+            bool conflict=group.Key.source=="instagram"&&DifferentRecipients(group);
+            string alias=conflict?null:(group.LastOrDefault(x=>x.lineId==null||x.nativeCount>0)??group.Last()).key;
             // A notification can belong to a real thread without representing
             // an individual. Never put a group or business into the people list.
             bool direct=!group.Any(i=>i.group||i.business||i.avatarKind=="lineGroup");
-            bool linked=group.Key.source=="instagram"&&group.Any(i=>i.igRoute);
+            bool linked=!conflict&&group.Key.source=="instagram"&&group.Any(i=>i.igRoute);
             string name=linked?history.InstagramName(group.Key.threadKey):null;
             string resolved=linked?history.InstagramDisplayName(group.Key.threadKey):null;
             bool excluded=linked&&history.InstagramGroup(group.Key.threadKey);
@@ -455,10 +471,13 @@ sealed partial class SocialNotifications {
                 if(item.source=="instagram")item.igSummaryCount=InstagramSummary(item);
                 item.igLabel=label;item.igName=name;item.igGroup=excluded;
                 item.igPending=linked&&name==null&&resolved==null&&!excluded;
-                item.direct=direct&&!excluded&&(linked||!PlatformLabel(item.source,item.title))&&
+                item.direct=!conflict&&direct&&!excluded&&(linked||!PlatformLabel(item.source,item.title))&&
                     (!item.explicitKeep||NotificationRules.Reason(item.title,"",false,false)==null);
             }
         }
+    }
+    static bool DifferentRecipients(IEnumerable<SocialItem> items){
+        return items.Where(i=>i.igRecipient!=null).Select(i=>i.igRecipient).Distinct().Take(2).Count()>1;
     }
     string arrivalKey;
     long arrivalAt;
@@ -469,10 +488,13 @@ sealed partial class SocialNotifications {
     internal int NewInstagramAlertCount(){return AlertCount("instagram");}
     internal int AlertCount(string source){
         if(arrivalKey==null||!arrivalKey.StartsWith("inbox-"))return 0;
-        if(!rows.Any(x=>x.key==arrivalKey&&x.source==source&&x.unread&&!x.imported&&
+        if(!rows.Any(x=>x.key==arrivalKey&&x.source==source&&x.unread&&!x.muted&&!x.imported&&
                       (source!="messenger"&&source!="instagram"||x.threadKey!=null&&!x.group&&!x.business)&&
                       !x.listOnly&&!x.paired&&x.ignored==null))return 0;
-        return UnreadFor(source);
+        return AudibleUnreadFor(source);
+    }
+    internal int AudibleUnreadFor(string source){
+        return rows.Count(x=>x.source==source&&x.unread&&!x.muted&&x.ignored==null);
     }
     internal int UnreadFor(string source){
         return rows.Count(x=>x.source==source&&x.unread&&x.ignored==null);
@@ -480,16 +502,23 @@ sealed partial class SocialNotifications {
     internal object Packet(bool pop,bool arrivedNow=false,bool agreed=true,string signing=null){
         rendered=null;
         PrepareConversations();
-        var key=arrivedNow?arrivalKey:null;
+        var key=arrivedNow&&rows.Any(i=>i.key==arrivalKey&&!i.muted)?arrivalKey:null;
+        if(key==null)pop=false;
         return new {type="hub-social-v1",agreed=agreed,signing=signing,login=Sources.ToDictionary(s=>s,s=>AppHome.SignedIn(s)),revision=++revision,state=State,items=rows.ToArray(),off=disabled.ToArray(),pop=pop,arrival=key,opens=true,sources=states,
-            lastReceived=history.Last,historyError=history.Error||lineArchive.Error,lineSync=SyncStatus(),messengerSync=MessengerStatus(),instagramSync=InstagramStatus()};
+            lastReceived=history.Last,historyError=history.Error||lineArchive.Error||inboxArchives.Values.Any(p=>p.Error),
+            lineSync=SyncStatus(),messengerSync=MessengerStatus(),instagramSync=InstagramStatus()};
     }
     static long Millis(){return (DateTimeOffset.UtcNow.ToFileTime()-116444736000000000L)/10000L;}
+    void ApplyChoices(){
+        var owner=PreviewPhotos.InstagramOwner(rows);
+        foreach(var item in rows)history.ApplyChoice(item,owner);
+    }
     bool Add(SocialItem item,bool inbox){
         NotificationRules.Classify(item,history);
         // De-duplicate the OS and inbox paths only. Two real messages from
         // the same source channel may legitimately have identical text.
         var other=rows.FirstOrDefault(x=>!x.paired&&x.source==item.source&&
+            (item.source!="instagram"||x.igRecipient==null||item.igRecipient==null||x.igRecipient==item.igRecipient)&&
             (x.igId==null||item.igRoute&&x.threadKey==item.threadKey&&x.nativeAt>0&&
               (item.igRecipient==null||x.igRecipient==item.igRecipient)&&Math.Abs(x.nativeAt-item.at)<=30000)&&
             (x.threadKey==null||item.threadKey==null||x.threadKey==item.threadKey)&&
@@ -528,12 +557,27 @@ sealed partial class SocialNotifications {
             }
             if(inbox&&item.source=="instagram")other.title=item.title;
             NotificationRules.Classify(other,history);
+            history.ApplyChoice(other,other.source=="instagram"?PreviewPhotos.InstagramOwner(rows):null);
             return false;
         }
         rows.Add(item);
-        bool notify=item.unread&&!item.imported&&item.ignored==null;
+        history.ApplyChoice(item,item.source=="instagram"?PreviewPhotos.InstagramOwner(rows):null);
+        bool notify=item.unread&&!item.imported&&item.ignored==null&&!item.muted;
         if(notify&&(arrivalKey==null||item.at>=arrivalAt)){arrivalKey=item.key;arrivalAt=item.at;}
         return notify;
+    }
+    void SyncInboxPhotos(string source){
+        PreviewPhotos archive;
+        if(!history.Error&&inboxArchives.TryGetValue(source,out archive))archive.Sync(rows);
+    }
+    bool ForgetInstagramPhotos(string keepOwner){
+        bool changed=false;
+        foreach(var row in rows.Where(i=>i.source=="instagram"&&i.avatarKind=="instagramInbox"&&
+            (keepOwner==null||i.igPhotoOwner!=keepOwner||i.igRecipient!=null&&i.igRecipient!=keepOwner))){
+            row.avatar=row.avatarKind=row.igPhotoOwner=null;
+            changed=true;
+        }
+        return changed;
     }
     void Trim(){
         rows.Sort((a,b)=>a.at!=b.at?b.at.CompareTo(a.at):a.messengerOrder!=b.messengerOrder?b.messengerOrder.CompareTo(a.messengerOrder):a.lineOrder!=b.lineOrder?
@@ -543,13 +587,13 @@ sealed partial class SocialNotifications {
             var snapshots=rows.Where(i=>i.listOnly).OrderBy(i=>i.sourceAt)
                 .Take(rows.Count-NotificationHistory.Limit).ToList();
             foreach(var item in snapshots)rows.Remove(item);
-            foreach(string s in snapshots.Select(i=>i.source).Distinct())history.Save(s,rows,seen);
+            foreach(string s in snapshots.Select(i=>i.source).Distinct()){history.Save(s,rows,seen);SyncInboxPhotos(s);}
             if(snapshots.Any(x=>x.source=="line")&&!history.Error)lineArchive.Sync(rows);
         }
         if(rows.Count>NotificationHistory.Limit){
             var removed=rows.Skip(NotificationHistory.Limit).Select(x=>x.source).Distinct().ToList();
             rows.RemoveRange(NotificationHistory.Limit,rows.Count-NotificationHistory.Limit);
-            foreach(var source in removed)history.Save(source,rows,seen);
+            foreach(var source in removed){history.Save(source,rows,seen);SyncInboxPhotos(source);}
             if(removed.Contains("line")&&!history.Error)lineArchive.Sync(rows);
         }
     }
@@ -614,6 +658,18 @@ sealed partial class SocialNotifications {
         return changed;
     }
     static long MessageTime(SocialItem x){return x.sourceAt>0||x.imported?x.sourceAt:x.at;}
+    // The new list text can arrive a poll before the image. Carry the photo
+    // only when replacing the exact same preview in the same conversation.
+    static void KeepSnapshotPhoto(SocialItem item,SocialItem old){
+        if(old==null||item.avatar!=null||old.avatar==null||old.avatarKind!=item.source+"Inbox"||
+           (item.source!="threads"&&item.source!="messenger"&&item.source!="instagram")||item.source!=old.source||
+           item.key!=old.key||item.threadKey==null||item.threadKey!=old.threadKey)return;
+        if(item.source=="instagram"){
+            if(old.igPhotoOwner==null||item.igRecipient!=null&&item.igRecipient!=old.igPhotoOwner)return;
+            item.igPhotoOwner=old.igPhotoOwner;
+        }
+        item.avatar=old.avatar;item.avatarKind=old.avatarKind;
+    }
     bool RememberIncoming(string source,InboxRow r,long observed,int order){
         if(!r.incoming||r.unread||r.IsGroup||r.group||r.business||String.IsNullOrWhiteSpace(r.preview)||
            String.IsNullOrWhiteSpace(r.title)||PlatformLabel(source,r.title))return false;
@@ -666,6 +722,7 @@ sealed partial class SocialNotifications {
         if(source=="line")lineArchive.Reuse(r);
         item.avatar=source=="instagram"&&instagram.IsLogo(InstagramPhotos.Sample(r.Avatar))?null:r.Avatar;
         item.avatarKind=PhotoKind(source,r);
+        KeepSnapshotPhoto(item,snapshot);
         Add(item,true);
         return true;
     }
@@ -694,7 +751,7 @@ sealed partial class SocialNotifications {
             if(account=="matched"){
                 var old=rows.Where(x=>x.source=="instagram"&&!x.igRoute&&x.threadKey==original).ToList();
                 if(old.Count>0){
-                    history.MoveInstagramListKey(original,alt);
+                    history.MoveInstagramListKey(original,alt,page.ViewerKey);
                     foreach(var entry in old){
                         entry.threadKey=alt;
                         NotificationRules.Classify(entry,history);
@@ -753,6 +810,10 @@ sealed partial class SocialNotifications {
         }
         if(page.state=="ready"&&page.rows!=null)SocialLinks.Learn(source,page);
         bool changed=migrated||!states.ContainsKey(source)||states[source]!=page.state;
+        if(source=="instagram"&&(page.state=="account"||page.state=="login")){
+            changed|=ForgetInstagramPhotos(null);
+            if(inboxArchives[source].Count>0)inboxArchives[source].Clear();
+        }
         states[source]=page.state;
         if(source=="instagram"){
             int watching=page.state=="ready"&&page.rows!=null?page.rows.Count(r=>r.IgDelivery!=null):0;
@@ -772,9 +833,25 @@ sealed partial class SocialNotifications {
             int unreadRows=page.rows.Count(x=>x.unread);
             if(!nativeUnread.ContainsKey(source)||nativeUnread[source]!=unreadRows)changed=true;
             nativeUnread[source]=unreadRows;
-            if(source=="instagram"&&instagram.Update(page)){
-                foreach(var existing in rows.Where(i=>i.source==source))
-                    changed|=instagram.Resolve(existing);
+            bool archivePhotos=inboxArchives.ContainsKey(source),updatedPhoto=false;
+            string viewer=source=="instagram"&&igAccount=="matched"&&page.ViewerKey==PreviewPhotos.InstagramOwner(rows)
+                ?page.ViewerKey:null;
+            if(archivePhotos){
+                // A duplicated ID is ambiguous even if only one image finished loading.
+                var candidates=source=="instagram"&&page.identities!=null?page.rows.Concat(page.identities):page.rows;
+                foreach(var g in candidates.GroupBy(r=>r.id).Where(g=>String.IsNullOrEmpty(g.Key)||g.Count()!=1))
+                    foreach(var row in g)row.Avatar=null;
+            }
+            if(source=="instagram"){
+                if(instagram.Update(page)){
+                    foreach(var existing in rows.Where(i=>i.source==source))
+                        changed|=instagram.Resolve(existing);
+                }
+                // Check each image once per list row, not once per historical message.
+                foreach(var r in page.rows.Where(x=>x.Avatar!=null)){
+                    var pixels=InstagramPhotos.Sample(r.Avatar);
+                    if(pixels==null||instagram.IsLogo(pixels))r.Avatar=null;
+                }
             }
             var photos=page.rows.GroupBy(x=>Plain(x.title,80)).Where(g=>g.Count()==1&&!PlatformLabel(source,g.Key)&&g.First().Avatar!=null)
                 .ToDictionary(g=>g.Key,g=>g.First().Avatar);
@@ -783,16 +860,16 @@ sealed partial class SocialNotifications {
             var byThread=page.rows.Where(x=>x.Avatar!=null).GroupBy(NotificationHistory.Key)
                 .Where(g=>g.Count()==1).ToDictionary(g=>g.Key,g=>g.First());
             bool attachedLine=false;
-            foreach(var item in rows.Where(i=>i.source==source&&i.avatar==null&&i.ignored==null)){
+            foreach(var item in rows.Where(i=>i.source==source&&i.ignored==null&&(i.avatar==null||archivePhotos&&i.threadKey!=null))){
+                if(source=="instagram")continue; // Bind after list updates and viewer checks.
                 if(item.threadKey!=null&&source!="line"){
                     InboxRow linked;
                     if(byThread.TryGetValue(item.threadKey,out linked)&&
-                       (source!="instagram"||!instagram.IsLogo(InstagramPhotos.Sample(linked.Avatar)))){
-                        item.avatar=linked.Avatar;item.avatarKind=PhotoKind(source,linked);changed=true;
+                       (item.avatar!=linked.Avatar||item.avatarKind!=PhotoKind(source,linked))){
+                        item.avatar=linked.Avatar;item.avatarKind=PhotoKind(source,linked);updatedPhoto=changed=true;
                     }
                     continue;
                 }
-                if(source=="instagram")continue;
                 if(source=="line"){
                     var match=page.rows.Where(x=>x.Avatar!=null&&
                         (item.threadKey==null||item.threadKey==NotificationHistory.Key(x))&&
@@ -861,6 +938,7 @@ sealed partial class SocialNotifications {
                     rows.Remove(snapshot);
                     if(snapshot.preview==notice.preview){
                         notice.key=snapshot.key;
+                        KeepSnapshotPhoto(notice,snapshot);
                         if(notice.imported||notice.sourceAt>0&&Math.Abs(snapshot.sourceAt-notice.sourceAt)<60000){
                             InboxTime.Merge(snapshot,notice);
                             notice.unread=false;notice.sourceAt=snapshot.sourceAt;notice.firstSeenAt=snapshot.firstSeenAt;
@@ -883,10 +961,23 @@ sealed partial class SocialNotifications {
             if(source=="instagram"){
                 var list=page.identities==null?page.rows:page.rows.Concat(page.identities).ToList();
                 if(MatchInstagramNames(list,page.ViewerKey))dirty=changed=true;
+                // Also covers rows created or paired during this poll. A notification
+                // image, a name match or a platform logo alone never proves ownership.
+                if(viewer!=null){
+                    foreach(var item in rows.Where(i=>i.source==source&&i.threadKey!=null&&i.ignored==null&&
+                        (i.igRecipient==null||i.igRecipient==viewer))){
+                        InboxRow verified;
+                        if(!byThread.TryGetValue(item.threadKey,out verified)||!InstagramThread(verified.id))continue;
+                        if(item.avatar==verified.Avatar&&item.avatarKind=="instagramInbox"&&item.igPhotoOwner==viewer)continue;
+                        item.avatar=verified.Avatar;item.avatarKind="instagramInbox";item.igPhotoOwner=viewer;
+                        updatedPhoto=changed=true;
+                    }
+                }
             }
             Trim();
             if(source=="messenger"&&messengerTiming.Observe(page.rows,rows,now))dirty=changed=true;
             if(dirty)history.Save(source,rows,seen);
+            if(archivePhotos&&(dirty||updatedPhoto))SyncInboxPhotos(source);
             if(source=="line"&&(dirty||attachedLine)&&!history.Error)lineArchive.Sync(rows);
         }
         if(changed)emit(pop);
@@ -897,7 +988,7 @@ sealed partial class SocialNotifications {
         State=batch.state;
         if(State=="denied"){
             rows.RemoveAll(x=>!x.key.StartsWith("inbox-")&&!x.paired);seen.Clear();
-            foreach(var s in Sources.Where(Enabled))history.Save(s,rows,seen);
+            foreach(var s in Sources.Where(Enabled)){history.Save(s,rows,seen);SyncInboxPhotos(s);}
             return false;
         }
         var dirty=new HashSet<string>();
@@ -940,6 +1031,10 @@ sealed partial class SocialNotifications {
         // Keep identities only while the OS or our bounded view still contains them.
         seen.IntersectWith(batch.items.Select(x=>x.key).Concat(rows.Select(x=>x.key)).Concat(rows.Select(x=>x.windowsKey)));
         foreach(var s in dirty)history.Save(s,rows,seen);
+        if(dirty.Contains("instagram")){
+            batch.linked|=ForgetInstagramPhotos(PreviewPhotos.InstagramOwner(rows));
+            SyncInboxPhotos("instagram");
+        }
         return added;
     }
     internal async Task Poll(Action<bool> emit){
@@ -976,6 +1071,18 @@ sealed partial class SocialNotifications {
         }finally{running=false;}
     }
     internal bool Command(string cmd){
+        if(String.IsNullOrEmpty(cmd))return false;
+        if(cmd.StartsWith("pin:")||cmd.StartsWith("mute:")||cmd.StartsWith("remind:")){
+            var parts=cmd.Split(':');
+            bool reminder=parts[0]=="remind";
+            if(parts.Length!=(reminder?3:2))return false;
+            var item=rows.Find(i=>i.key==parts[1]);
+            if(item==null||!Enabled(item.source))return false;
+            long when=0;
+            if(reminder&&(parts[2].Length>15||parts[2].Any(c=>c<'0'||c>'9')||!Int64.TryParse(parts[2],System.Globalization.NumberStyles.None,
+               System.Globalization.CultureInfo.InvariantCulture,out when)||when>253402300799999L))return false;
+            return history.Organize(item,parts[0],when,rows,seen);
+        }
         if(cmd=="recheck-ig"){
             if(!Enabled("instagram"))return false;
             generation++;
@@ -1013,6 +1120,7 @@ sealed partial class SocialNotifications {
         }else if(cmd.StartsWith("read-thread:")){
             var item=rows.Find(i=>i.key==cmd.Substring(12));
             if(item==null||item.threadKey==null||item.ignored!=null||!Enabled(item.source))return false;
+            if(item.source=="instagram"&&DifferentRecipients(rows.Where(i=>i.source==item.source&&i.threadKey==item.threadKey)))return false;
             foreach(var i in rows.Where(i=>i.source==item.source&&i.threadKey==item.threadKey&&i.ignored==null&&i.at<=item.at))
                 i.unread=false;
             history.Save(item.source,rows,seen);
@@ -1045,6 +1153,7 @@ sealed partial class SocialNotifications {
             if(name=="instagram"){
                 igStarted=Millis();igWatching=igEligible=igMatched=igAdded=igBackfilled=0;igAtCapacity=false;
             }
+            if(inboxArchives.ContainsKey(name))inboxArchives[name].Clear();
             if(disabled.Contains(name)){
                 history.Clear(name);imported.Remove(name);arrived.Remove(name);
                 if(name=="line")lineArchive.Clear();

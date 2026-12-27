@@ -1,6 +1,5 @@
 """A capability request belongs to one delivery, including its exact external inputs."""
 import json
-from agent_access import ALLOWED
 import research
 from hub import check
 
@@ -11,10 +10,10 @@ class TurnAccess:
             mid TEXT,agent TEXT,request TEXT NOT NULL,decision TEXT NOT NULL,links TEXT,
             PRIMARY KEY(mid,agent),FOREIGN KEY(mid,agent) REFERENCES deliveries(mid,agent))""")
 
-    def parse(self,raw,policy):
+    def parse(self,raw,policy,guest=False):
         check(type(raw)==dict and len(raw)<=1,"每題請選一位使用額外能力的 Agent")
         for a,req in raw.items():
-            check(a in policy and type(req)==dict and req and set(req)<=set(ALLOWED[a]),"能力不適用於該 Agent")
+            check(a in policy and type(req)==dict and req and set(req)<=set(self.rooms.allowed(a,guest)),"能力不適用於該 Agent")
             for key,v in req.items():
                 if key in research.ONLINE:research.validate(key,v)
                 else:check(v is True and key not in policy[a],"請選未開放的能力")

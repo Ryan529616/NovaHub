@@ -7,7 +7,44 @@ using System.Net;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-// Everything this copy keeps lives below one folder, so a second copy or a removal never touches another program.
+// Profiles are private to the installation unless the owner opts in for that site.
+// The marker contains no path or credentials. Never delete an external profile.
+sealed class SocialProfiles {
+    readonly string local,relay;
+    internal SocialProfiles(string localFolder,string relayFolder){local=localFolder;relay=relayFolder;}
+    static string Site(string source){
+        switch(source){
+            case "messenger":return "Messenger";
+            case "threads":return "Threads";
+            case "instagram":return "Instagram";
+            default:throw new ArgumentException("source");
+        }
+    }
+    string Marker(string source){return Path.Combine(local,Site(source)+".use-relay");}
+    internal bool Shared(string source){return File.Exists(Marker(source));}
+    internal string Folder(string source){
+        string name=Site(source);
+        if(!Shared(source))return Path.Combine(local,name);
+        return Path.Combine(source=="messenger"?relay:Path.Combine(relay,"Meta"),name,"WebView");
+    }
+    internal void Forget(string source){
+        if(Shared(source)){File.Delete(Marker(source));return;}
+        string own=Path.Combine(local,Site(source));
+        if(Directory.Exists(own))Directory.Delete(own,true);
+    }
+    internal bool InUse(string source){
+        if(!Shared(source))return false;
+        string name=source=="messenger"?@"Local\Relay.Messenger.Session.2":@"Local\Relay.Meta."+Site(source);
+        try{
+            Mutex other;
+            if(!Mutex.TryOpenExisting(name,out other))return false;
+            other.Dispose();
+            return true;
+        }catch(UnauthorizedAccessException){return true;}
+    }
+}
+
+// App-owned data stays under Root. Optional external WebViews have a separate lifecycle.
 static class AppHome {
     internal static readonly string Root=Path.GetFullPath(
         Environment.GetEnvironmentVariable("AGENT_HUB_HOME") is string&&Environment.GetEnvironmentVariable("AGENT_HUB_HOME")!=""
@@ -22,10 +59,9 @@ static class AppHome {
         int port;
         return Int32.TryParse(Environment.GetEnvironmentVariable("AGENT_HUB_PORT"),out port)&&port>1023&&port<65535?port:8780;
     }}
-    // Each social site signs in to a browser folder of its own.
-    internal static string Profile(string source){
-        return Path.Combine(Social,source=="messenger"?"Messenger":source=="instagram"?"Instagram":"Threads");
-    }
+    internal static readonly SocialProfiles Profiles=new SocialProfiles(Social,
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Relay"));
+    internal static string Profile(string source){return Profiles.Folder(source);}
     // The LINE reader keeps one encrypted file below the folder it is given as LOCALAPPDATA.
     internal static string LineSession {get{return Path.Combine(Social,"Relay","LINE","session.dpapi");}}
     internal static string LineReader {get{return Path.Combine(App,"LineReader","LineReader.exe");}}
@@ -42,7 +78,8 @@ static class AppHome {
         return source=="line"?File.Exists(LineSession):Directory.Exists(Path.Combine(Profile(source),"EBWebView","Default"));
     }
     internal static void Forget(string source){
-        string folder=source=="line"?Path.GetDirectoryName(LineSession):Profile(source);
+        if(source!="line"){Profiles.Forget(source);return;}
+        string folder=Path.GetDirectoryName(LineSession);
         if(Directory.Exists(folder))Directory.Delete(folder,true);
     }
 }

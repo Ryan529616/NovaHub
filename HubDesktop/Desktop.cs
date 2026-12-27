@@ -36,6 +36,7 @@ sealed class Desktop : Form {
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window,int attribute,out int value,int size);
     const int ImmersiveDark=20,CaptionColor=35,CaptionText=36;
     bool darkFrame;
+    int badgeStyles;
     string frameTheme="default",frameColor="";
     bool frameApplied,frameVerified;
     void ApplyFrame(bool dark){
@@ -128,7 +129,7 @@ sealed class Desktop : Form {
         service.Keep();
         CheckConsent();
         if(!agreed)return;
-        indicators.FlushPending(social.UnreadFor);inboxSources.Poll();
+        indicators.FlushPending(social.AudibleUnreadFor);inboxSources.Poll();
         await social.Poll(ShowSocial);
     }
     // Reading other apps starts only after the owner agreed on the page, and stops the moment they take it back.
@@ -314,7 +315,7 @@ sealed class Desktop : Form {
                 indicators.OverlayResult.HasValue?indicators.OverlayResult.Value.ToString():"null",
                 controller!=null&&controller.IsVisible?"true":"false",social.State,social.Count,social.Unread,socialDisplayed);
             var sources=new JavaScriptSerializer().Serialize(social.Diagnostics());
-            var frame=new JavaScriptSerializer().Serialize(new{theme=frameTheme,color=frameColor,applied=frameApplied,verified=frameVerified});
+            var frame=new JavaScriptSerializer().Serialize(new{theme=frameTheme,color=frameColor,applied=frameApplied,verified=frameVerified,badgeStyles});
             string lifecycle=String.Format(System.Globalization.CultureInfo.InvariantCulture,
                 ",\"lineTipRequests\":{0},\"lineTipShown\":{1},\"lineTipClosed\":{2},\"lineTipFailed\":{3}",
                 indicators.LineTipRequests,indicators.LineTipShown,indicators.LineTipClosed,indicators.LineTipFailed);
@@ -430,12 +431,24 @@ sealed class Desktop : Form {
             if(!match.Success)return;
             SetStatus(match.Groups[1].Value,Int32.Parse(match.Groups[2].Value));
         };
-        view.NavigationCompleted+=(s,e)=>{
+        view.NavigationCompleted+=async (s,e)=>{
             if(view!=web)return;
             socialDisplayed=-1;
+            badgeStyles=0;
             loaded=e.IsSuccess&&Local(view.Source);
             if(!loaded){SetStatus("down",hubCount);return;}
             notice.Hide();FocusView();ShowSocial(false);
+            string css=SocialBadges.Styles(Data);
+            if(css.Length==0)return;
+            try{
+                // Only the local owner document, never a social site or an embedded page.
+                var result=await view.ExecuteScriptAsync("(()=>{if(window!==top||location.origin!=="+
+                    new JavaScriptSerializer().Serialize(Origin.GetLeftPart(UriPartial.Authority))+
+                    "||location.pathname!=='/')return 0;const style=document.createElement('style');style.textContent="+
+                    new JavaScriptSerializer().Serialize(css)+
+                    ";document.head.append(style);return [...style.sheet.cssRules].filter(r=>r.selectorText.endsWith('::after')).length})()");
+                if(view==web&&!closing&&Int32.TryParse(result,out badgeStyles))Record();
+            }catch(COMException){}catch(InvalidOperationException){}
         };
         view.ProcessFailed+=(s,e)=>{
             if(view!=web||closing)return;

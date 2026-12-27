@@ -3,6 +3,11 @@ import {ref,computed,watch,nextTick,onMounted,onUnmounted,defineAsyncComponent} 
 import OwnerCanvas from './OwnerCanvas.vue'
 import RoomDetails from './RoomDetails.vue'
 import CommunitySurface from './CommunitySurface.vue'
+import OwnPage from './OwnPage.vue'
+import OwnTools from './OwnTools.vue'
+import PhoneAccess from './PhoneAccess.vue'
+import GuestAccess from './GuestAccess.vue'
+import PageIcon from './PageIcon.vue'
 import AgentShortcuts from './AgentShortcuts.vue'
 import {agentEntries,directorySections} from './agentSlots'
 import {orderRows} from './organize'
@@ -16,6 +21,7 @@ import {faces} from './faces'
 import RoomActivity from './RoomActivity.vue'
 import CapabilityCenter from './CapabilityCenter.vue'
 import TurnTools from './TurnTools.vue'
+import {groupTitles} from './toolGroups'
 import ResearchLinks from './ResearchLinks.vue'
 import Readers from './Readers.vue'
 import {usePresence} from './presence'
@@ -32,6 +38,9 @@ import AgentConnection from './AgentConnection.vue'
 import Welcome from './Welcome.vue'
 import AgentSessions from './AgentSessions.vue'
 import SocialInbox from './SocialInbox.vue'
+import {english,tr,setEnglish} from './language'
+import {eligibleDraftTargets,privatePrompt} from './socialWorkspace'
+import {Inbox,Languages} from 'lucide-vue-next'
 import ThemeSwitch from './ThemeSwitch.vue'
 import {useFiles} from './files'
 import WorkspacePanel from './WorkspacePanel.vue'
@@ -50,17 +59,17 @@ import {recipients,omitMember,mentions} from './mentions'
 import RichMessage from './RichMessage.vue'
 import Sources from './Sources.vue'
 const claudeSession=ref(null),neonSession=ref(null)
-const friends=ref([]),guestOrigin=ref(''),catalog=ref({}),toolTitles=ref({}),labels=ref({}),busy=ref(false),links=ref({}),codexSession=ref(null)
+const friends=ref([]),guestOrigin=ref(''),outside=ref({}),catalog=ref({}),toolTitles=ref({}),labels=ref({}),busy=ref(false),links=ref({}),codexSession=ref(null)
 const joined=computed(()=>room.value?.visitors?.filter(p=>p.phase==='joined')||[])
 const isGroup=computed(()=>room.value?.kind==='group')
-const capNames=a=>(room.value?.policy?.[a]||[]).map(k=>toolTitles.value[k]).join('、')||'只有提問文字'
+const capNames=a=>groupTitles(room.value?.policy?.[a],capabilities.value,toolTitles.value)||'只有提問文字'
 function describe(r){
   const guests=r.visitors?.filter(x=>x.phase==='joined')||[]
   const agentsInRoom=r.members.map(a=>catalog.value[a]?.name||a)
-  if(guests.length)agentsInRoom.unshift(guests.length+' 位朋友')
+  if(guests.length)agentsInRoom.unshift(guests.length+tr(' 位朋友',guests.length===1?' guest':' guests'))
   const invited=r.visitors?.filter(v=>v.phase==='invited').length
-  if(invited)agentsInRoom.push(invited+' 人待加入')
-  return agentsInRoom.join('、')
+  if(invited)agentsInRoom.push(invited+tr(' 人待加入',' invited'))
+  return agentsInRoom.join(tr('、',', '))
 }
 const capabilities=ref({}),toolQueue=ref([])
 const center=()=>dialog('capabilities')
@@ -111,7 +120,8 @@ let opening=true,initialized=false
 const modal=ref(''), menu=ref(false), form=ref({}), mode=ref("group"), history=ref([]), more=ref(false)
 const loadingOld=ref(false), draft=ref(''), composer=ref(null), article=ref(null)
 const error=ref(''), selected=ref('dot'), nameBox=ref(null)
-const {sending,upload,controls,submit,resumeHint,checkPending,busyRooms,failed,pendingByRoom,read,forget,save:storeDraft}=useOutgoing(current,draft,mode)
+const privateDrafts=ref(new Map())
+const {sending,upload,controls,submit,resumeHint,checkPending,busyRooms,failed,pendingByRoom,read,forget,save:storeDraft}=useOutgoing(current,draft,mode,privateDrafts.value)
 const {files,paste,pick,drop,remove,add}=useFiles(error,sending)
 const getFile=id=>api('file',{room:current.value,id})
 const showArchive=ref(false), flash=ref(''), jump=ref(''), unreadBelow=ref(false)
@@ -119,6 +129,41 @@ const room=computed(()=>rooms.value.find(r=>r.id===current.value))
 const communityView=ref(null),communityDirectory=ref(null)
 const CommunityDirectory=defineAsyncComponent(()=>import('./CommunityDirectory.vue'))
 const socialView=ref(null),socialCounts=ref(null)
+const socialOpen=ref(false),dueCount=ref(0)
+const destinations=computed(()=>eligibleDraftTargets(rooms.value,catalog.value,agents.value))
+function showSocial(){
+  if(!settings.value.ready||editing.value||modal.value)return
+  menu.value=false
+  socialOpen.value=true
+}
+function hideSocial(){
+  socialOpen.value=false
+  nextTick(()=>{if(!covered.value)see()})
+}
+function discardSocialDraft(){
+  if(sending.value||!privateDrafts.value.has(current.value))return
+  draft.value=''
+  drafted.delete(current.value)
+  privateDrafts.value.delete(current.value)
+}
+async function socialDraft({id,agent,text}){
+  const match=()=>destinations.value.find(d=>d.room===id&&d.agent===agent)
+  const occupied=()=>privateDrafts.value.has(id)||busyRooms.value[id]||(current.value===id
+    ?draft.value||files.value.length||quote.value
+    :drafted.get(id)?.draft||drafted.get(id)?.files?.length||read(id).draft)
+  if(!socialOpen.value||!match()||!text?.trim()||occupied()){
+    return socialView.value?.problem(tr('請選擇空白且未分享的 AI 對話，現有草稿會保留。','Choose a private AI chat with an empty composer. Your draft was kept.'))
+  }
+  const body=privatePrompt(text,match())
+  if(body.length>4000)return socialView.value?.problem(tr('請先將草稿縮短到 4,000 字以內。','Shorten this draft to 4,000 characters.'))
+  if(id!==current.value)await go(id)
+  else backToChat()
+  if(current.value!==id||!match()||occupied()||status.value!=='ready')return toast(tr('對話已變更，沒有放入草稿。','Chat changed. No draft added.'))
+  privateDrafts.value.set(id,agent)
+  mode.value='group';requests.value={};draft.value=body
+  toast(tr('這份草稿只保留在記憶體，尚未送出。','Draft is in memory only. Nothing sent.'))
+  focus()
+}
 function notifications(source=''){
   if(!socialView.value)return
   socialView.value.open(source)
@@ -189,27 +234,55 @@ function chooseAgent(agent){
   form.value.shortcutKey=agent.id
   form.value.policy={[agent.id]:[]}
 }
+// Pages the owner added. They cover the chat, which stays as it was, and keep running once opened.
+const pages=ref([]),pageOpen=ref(''),visited=ref([])
+const covered=computed(()=>socialOpen.value||communityOpen.value||!!pageOpen.value)
+const pageLabel=p=>p.name+(p.unread?'，'+p.unread+' 則未讀':'')
+function showPage(id){
+  if(editing.value||modal.value||!pages.value.some(p=>p.id===id))return
+  socialOpen.value=false
+  menu.value=false;communityOpen.value=false
+  if(!visited.value.includes(id))visited.value.push(id)
+  pageOpen.value=id
+  window.history.replaceState(null,'','#page='+encodeURIComponent(id))
+}
+function leavePage(){
+  if(!pageOpen.value)return
+  pageOpen.value=''
+  window.history.replaceState(null,'','#room='+encodeURIComponent(current.value))
+}
+function keepPages(list){
+  pages.value=list
+  visited.value=visited.value.filter(id=>list.some(p=>p.id===id))
+  if(pageOpen.value&&!visited.value.includes(pageOpen.value))leavePage()
+}
 const deskMarks=computed(()=>allMessages.value.filter(m=>m.pinned&&m.body!=null))
 function showCommunity(panel='',target=''){
   if(panel==='fold'){fold('community');return}
   if(!isLocal||editing.value||modal.value||sending.value)return
+  socialOpen.value=false
   menu.value=false
   if(current.value)storeDraft(current.value,draft.value,mode.value)
   if(layout.value.collapsed.includes('community'))fold('community')
+  leavePage()
   communityView.value?.show(panel,target)
 }
 function backToChat(){
+  socialOpen.value=false
   communityOpen.value=false
+  leavePage()
   nextTick(()=>{see();focus()})
 }
 // The chat icon always leads back to the list, also when the list was folded away.
 function goHome(){
-  if(!communityOpen.value)directoryHidden.value=false
+  if(!covered.value)directoryHidden.value=false
   backToChat()
 }
 function shortcut(id){
   if(editing.value||modal.value)return
+  socialOpen.value=false
   communityOpen.value=false
+  leavePage()
   if(id===current.value){menu.value=false;focus();return}
   go(id)
 }
@@ -296,7 +369,7 @@ const names=a=>labels.value[a]||agents.value[a]?.name||catalog.value[a]?.name||(
 const people=computed(()=>room.value?.members||[])
 const activity=ref({})
 const presence=usePresence(article,()=>isGroup.value&&!room.value.archived&&joined.value.length?current.value:'',
-  ()=>!opening&&!modal.value&&!menu.value&&!sending.value&&!communityOpen.value&&!editing.value&&mode.value!=='blind',
+  ()=>!opening&&!modal.value&&!menu.value&&!sending.value&&!covered.value&&!editing.value&&mode.value!=='blind',
   (rid,d)=>api('class',{action:'presence',room:rid,...d}))
 const dotBridge=computed(()=>agents.value.dot?.direct||{state:'offline',enabled:false})
 const dotOnline=computed(()=>!['offline','wrong'].includes(dotBridge.value.state))
@@ -337,12 +410,12 @@ const trouble=computed(()=>{
 const hint=computed(()=>{
   if(isChannel.value)return channelHint(room.value,draft.value,names)
   if(!isGroup.value)return ''
-  if(mode.value==='blind')return targets.value.length<2?'獨立回答至少要 @ 兩位':''
+  if(mode.value==='blind')return targets.value.length<2?tr('獨立回答至少要 @ 兩位','Mention at least two agents for independent answers'):''
   if(!draft.value.trim()&&!files.value.length)return ''
-  if(!targets.value.length)return joined.value.length?'沒有 @ Agent，只傳給朋友':people.value.length?'沒有 @ Agent，只有你看得到':''
+  if(!targets.value.length)return joined.value.length?tr('沒有 @ Agent，只傳給朋友','No agent mentioned. Guests only.'):people.value.length?tr('沒有 @ Agent，只有你看得到','No agent mentioned. Only you can see this.'):''
   const off=targets.value.filter(a=>agentState(a).text&&(!linked(a)||agentState(a).tone==='warn'))
   if(off.length)return off.map(a=>names(a)+' '+agentState(a).text).join('，')
-  return mentions(draft.value).has('all')?'全體 Agent · '+targets.value.length+' 位':''
+  return mentions(draft.value).has('all')?tr('全體 Agent · '+targets.value.length+' 位','All agents · '+targets.value.length):''
 })
 const fileNotice=computed(()=>blocked.value?'':isDM.value?room.value.name+' 只會收到文字摘錄':joined.value.length&&mode.value!=='blind'?'朋友可以下載原檔':'')
 const allMessages=computed(()=>[...history.value,...items.value])
@@ -358,7 +431,7 @@ function tap(m,e){if(!e.target.closest('button,a,summary,input'))picked.value=pi
 const {replyMessage:quote,resetReply,dispatch}=useReplyEdit({resetKey:current})
 const targets=computed(()=>isDM.value?people.value:recipients(draft.value,available.value).map(m=>m.id))
 const requests=ref({})
-const capabilityMembers=computed(()=>available.value.map(v=>({...v,allowed:(catalog.value[v.id]?.allowed||[]).filter(k=>!room.value?.blocked?.[v.id]?.includes(k)),granted:room.value?.policy?.[v.id]||[]})))
+const capabilityMembers=computed(()=>available.value.map(v=>({...v,allowed:(catalog.value[v.id]?.allowed||[]).filter(k=>!room.value?.blocked?.[v.id]?.includes(k)&&!capabilities.value[k]?.asks),granted:room.value?.policy?.[v.id]||[]})))
 function decide(m,agent,decision){
   return operate('approve',{id:m.id,agent,decision,request:m.requests?.[agent]||{}})
 }
@@ -373,25 +446,44 @@ const drafted=new Map()
 const panel=ref(''),source=ref(null),panelRun=ref(0)
 const meta=ref({health:{},inbox:[],outbox:[],storage:0})
 const templates=ref([]),sound=ref(false)
-try{templates.value=JSON.parse(localStorage.getItem('hub.templates')||'[]');sound.value=localStorage.getItem('hub.sound')==='yes'}catch{}
+try{sound.value=localStorage.getItem('hub.sound')==='yes'}catch{}
 const todo=computed(()=>meta.value.inbox.length+Object.keys(failed.value).length)
 function openPanel(v='home',m=null){panelRun.value++;source.value=m;panel.value=v;dialog('workspace')}
-function storeTemplates(){try{localStorage.setItem('hub.templates',JSON.stringify(templates.value))}catch{report('瀏覽器無法儲存範本')}}
-function template(t){
-  if(!t){
-    const r=room.value
-    const name=window.prompt('範本名稱',r.name)
-    if(!name?.trim())return
-    const policy=Object.fromEntries(Object.entries(r.policy).map(([a,keys])=>[a,keys.filter(k=>!r.blocked?.[a]?.includes(k))]))
-    templates.value.push({name:name.trim().slice(0,36),policy,blocked:r.blocked,preset:r.preset,model:r.model,effort:r.effort,
-      claudeModel:r.claudeModel,claudeEffort:r.claudeEffort,neonEffort:r.neonEffort});storeTemplates()
-  }else{
-    edit(true)
-    const copy=JSON.parse(JSON.stringify(t))
-    Object.assign(form.value,copy)
-  }
+// Templates live in the Hub, so every device of the owner sees the same ones.
+function startFrom(t){
+  const f=form.value,prior=templates.value.find(x=>x.id===f.from)?.name||''
+  if(!f.name||f.name===prior)f.name=t?.name||''
+  Object.assign(f,blankRoom(),t?roomSetup(t):{},{from:t?.id||''})
 }
-function removeTemplate(i){templates.value.splice(i,1);storeTemplates()}
+function template(t){edit(true);startFrom(t)}
+function editTemplate(t,origin){
+  edit(true)
+  Object.assign(form.value,t||origin?roomSetup(t||origin):{},{name:(t||origin)?.name||'',template:true,tid:t?.id||''})
+}
+async function changeTemplates(data){
+  if(busy.value)return false
+  busy.value=true;error.value=''
+  try{templates.value=(await api('class',data)).templates;return true}
+  catch(e){error.value=e.message;return false}
+  finally{busy.value=false}
+}
+const removeTemplate=t=>changeTemplates({action:'removeTemplate',id:t.id})
+async function saveTemplate(){
+  const {name,tid,...f}=form.value
+  if(await changeTemplates({action:'saveTemplate',template:{name,...roomSetup(f)},...(tid?{id:tid}:{})}))openPanel('templates')
+}
+// Version 0.1.0 kept them in this browser. Move those over once.
+async function moveTemplates(){
+  let old=[]
+  try{old=JSON.parse(localStorage.getItem('hub.templates')||'[]')}catch{}
+  if(!Array.isArray(old)||!old.length)return
+  const left=[]
+  for(const t of old){
+    try{templates.value=(await api('class',{action:'saveTemplate',template:{name:t.name,...roomSetup(t)}})).templates}
+    catch(e){if(e.name==='TimeoutError'||e.name==='TypeError')left.push(t)}
+  }
+  try{if(left.length)localStorage.setItem('hub.templates',JSON.stringify(left));else localStorage.removeItem('hub.templates')}catch{}
+}
 function fork(origin){
   const title=room.value.name
   edit(true);form.value.name=title.slice(0,32)+'（分支）';form.value.fork=origin
@@ -413,6 +505,7 @@ function setting(key){
  if(key==='layout'||key==='shortcuts'){
    close()
    if(key==='shortcuts')return nextTick(()=>agentRail.value?.manage())
+   leavePage()
    return communityOpen.value?showCommunity('design'):beginDesign()
  }
  if(key==='center')return center()
@@ -472,12 +565,13 @@ function restoreInitial(){
  const params=new URLSearchParams(location.hash.slice(1))
  let id=params.get('room')||''
  if(!id)try{id=localStorage.getItem('hub.lastRoom')||''}catch{}
- return {id,mid:params.get('mid')||''}
+ return {id,mid:params.get('mid')||'',page:params.get('page')||''}
 }
 async function deepLink(){
  communityOpen.value=false
  if(editing.value)cancelLayout()
- const {id,mid}=restoreInitial()
+ const {id,mid,page}=restoreInitial()
+ if(page)return showPage(page)
  if(rooms.value.some(r=>r.id===id&&r.kind!=='demo'))await go(id,mid)
 }
 
@@ -485,7 +579,7 @@ let stream,refreshId=0,timeout,revamp
 function report(text){error.value=text}
 async function api(path,data){
   const r=await fetch("/hub/"+path,{method:data?'POST':'GET',headers:{'X-Agent-Hub':'1','Content-Type':'application/json'},
-     body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(data?.upload?115000:data?.files?.length?70000:25000)})
+     body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(data?.upload||['tools-add','tools-again'].includes(data?.op)?115000:path==='pages'?55000:data?.files?.length?70000:25000)})
   if(path==='file'&&r.ok)return r.blob()
   const json=await r.json().catch(()=>{if(data?.upload)throw Error('沒有收到送出確認，請按重試');return {}})
   if(!r.ok)throw Error(json.error||'Hub 沒有完成這個動作，請再試一次')
@@ -503,7 +597,7 @@ function syncPrivate(agent){
 }
 function syncOnShow(){if(!document.hidden)syncPrivate()}
 function see(){
-  if(opening||communityOpen.value||editing.value)return
+  if(opening||covered.value||editing.value)return
   const seq=isDM.value?Math.max(0,...items.value.map(m=>m.seq)):items.value.at(-1)?.seq
   if(!document.hidden && document.hasFocus() && room.value?.unread && seq && nearEnd() && !modal.value && !menu.value)
     api("seen",{room:current.value,seq}).catch(()=>{})
@@ -536,7 +630,8 @@ async function refresh(force=false){
     if(!room.value&&!opening&&rid)return go(fallback(rooms.value))
     capabilities.value=data.capabilities||{};toolQueue.value=data.toolQueue||[]
     friends.value=data.friends||[]
-    guestOrigin.value=data.guestOrigin||'';catalog.value=data.catalog||{};toolTitles.value=data.tools||{};labels.value=data.names||{}
+    keepPages(data.pages||[]);templates.value=data.templates||[]
+    guestOrigin.value=data.guestOrigin||'';outside.value=data.outside||{};catalog.value=data.catalog||{};toolTitles.value=data.tools||{};labels.value=data.names||{}
     settings.value=data.settings||settings.value;faces.pictures=data.pictures||{};faces.name=settings.value.name||'';codexSession.value=data.codexSession;claudeSession.value=data.claudeSession;neonSession.value=data.neonSession
     const valid=new Set(data.rooms.flatMap(r=>[...(r.visitors||[]).filter(v=>v.phase==='invited'),...(r.inviteLinks||[])].map(v=>v.id)))
     for(const id of Object.keys(links.value))if(!valid.has(id))delete links.value[id]
@@ -582,7 +677,8 @@ function leave(){
 }
 async function go(rid,mid=''){
   if(rid==='sandbox')return
-  communityOpen.value=false
+  socialOpen.value=false
+  communityOpen.value=false;pageOpen.value=''
   close()
   window.history.replaceState(null,'','#room='+encodeURIComponent(rid))
   if(rid)try{localStorage.setItem('hub.lastRoom',rid)}catch{}
@@ -610,6 +706,7 @@ async function locate(mid){
   clearTimeout(revamp);revamp=setTimeout(()=>jump.value='',2100)
 }
 function dialog(key){
+  socialOpen.value=false
   menu.value=false;error.value='';modal.value=key
   nextTick(()=>{nameBox.value?.focus()})
 }
@@ -623,10 +720,17 @@ async function loadClaude(){
   finally{loadingClaude.value=false}
 }
 watch(()=>modal.value==='room'&&!!form.value.policy?.claude,active=>{if(active)void loadClaude()})
+const blankRoom=()=>({policy:{},blocked:{},role:'',model:'gpt-6.1-terra',effort:'medium',claudeModel:'default',claudeEffort:'default',neonEffort:catalog.value.neon.defaultEffort})
+// Everything of a room or a template that a new room can take over.
+function roomSetup(from){
+  const parts={codex:['model','effort'],claude:['claudeModel','claudeEffort'],neon:['neonEffort']}
+  const keys=['policy','blocked','role',...Object.entries(parts).flatMap(([a,names])=>from.policy?.[a]?names:[])]
+  return JSON.parse(JSON.stringify(Object.fromEntries(keys.filter(k=>from[k]).map(k=>[k,from[k]]))))
+}
 function edit(fresh,section){
-  form.value=fresh?{name:'',policy:{},preset:'custom',model:'gpt-6.1-terra',effort:'medium'}:
+  form.value=fresh?{name:'',preset:'custom',from:'',...blankRoom()}:
     {name:room.value.name,room:current.value,rev:room.value.rev,preset:room.value.preset,model:room.value.model,effort:room.value.effort,
-     policy:JSON.parse(JSON.stringify(room.value.policy)),archived:!!room.value.archived}
+     policy:JSON.parse(JSON.stringify(room.value.policy)),archived:!!room.value.archived,role:room.value.role||''}
   form.value.claudeModel=(!fresh&&room.value.claudeModel)||'default'
   form.value.claudeEffort=(!fresh&&room.value.claudeEffort)||'default'
   form.value.neonEffort=(!fresh&&room.value.neonEffort)||catalog.value.neon.defaultEffort
@@ -635,10 +739,11 @@ function edit(fresh,section){
   api('codex-models',{}).then(x=>codexModels.value=x).catch(e=>report(e.message))
 }
 async function save({archive,capacity}){
+  if(form.value.template)return saveTemplate()
   if(busy.value)return
   busy.value=true
   try{
-    const {section,blocked,shortcutKey,...details}=form.value
+    const {section,blocked,shortcutKey,from,...details}=form.value
     if(blocked&&!details.room)details.initialBlocks=Object.fromEntries(Object.entries(blocked).filter(([a])=>details.policy[a]))
     if(!details.policy.codex){delete details.model;delete details.effort}
     if(!details.policy.claude){delete details.claudeModel;delete details.claudeEffort}
@@ -661,7 +766,7 @@ async function save({archive,capacity}){
 const linked=a=>a==='dot'?!!dotBridge.value.enabled:!!nativeOf(a).enabled
 function connect(a='dot'){selected.value=a;dialog('connect')}
 function setMode(v){mode.value=v;if(v==='blind'&&quote.value?.author!=='me')resetReply();composer.value?.focus()}
-function focus(){nextTick(()=>{if(!communityOpen.value)composer.value?.focus()})}
+function focus(){nextTick(()=>{if(!covered.value)composer.value?.focus()})}
 function toggle(a){
   if(targets.value.includes(a)){
     draft.value=omitMember(draft.value,a,available.value)
@@ -724,6 +829,11 @@ function putBack(m){
 }
 async function send(){
   if(!canSend.value)return
+  const protectedAgent=privateDrafts.value.get(current.value)
+  if(protectedAgent&&(!destinations.value.some(d=>d.room===current.value&&d.agent===protectedAgent)||
+     targets.value.length!==1||targets.value[0]!==protectedAgent||files.value.length||quote.value||Object.keys(requests.value).length)){
+    return report(tr('社群草稿只能傳給原先選擇的單一 AI，且不能夾帶檔案、工具或引用。','Use the original private agent without files, tools or quotes for this draft.'))
+  }
   const away=demo.value||isChannel.value||mode.value==='blind'?'':unlinked(targets.value)
   if(away){connect(away);report(names(away)+' 沒有連線，訊息還在輸入框。連上後再送出。');return}
   presence.stop()
@@ -744,10 +854,13 @@ async function send(){
     if(data.room===current.value){
       if(files.value===chosen)files.value=[]
       requests.value={}
-      if(draft.value===data.body&&!result.alreadyPosted){draft.value='';resetReply()}
+      if(draft.value===data.body&&!result.alreadyPosted){
+        draft.value='';resetReply()
+        if(protectedAgent){privateDrafts.value.delete(data.room);drafted.delete(data.room)}
+      }
       await refresh();if(data.room===current.value){bottom();focus()}
       if(result.alreadyPosted)report('上次已經送出，沒有重複傳送。')
-    }else if(drafted.get(data.room)?.draft===data.body&&!result.alreadyPosted){drafted.delete(data.room);forget(data.room)}
+    }else if(drafted.get(data.room)?.draft===data.body&&!result.alreadyPosted){drafted.delete(data.room);privateDrafts.value.delete(data.room);forget(data.room)}
   }catch(e){failed.value[data.room]=e.message||'傳送失敗，請再試一次';if(data.room===current.value)report(failed.value[data.room])}
   finally{delete busyRooms.value[data.room]}
 }
@@ -801,17 +914,18 @@ function facts(m){
 }
 const sites={search:'Bing',papers:'Crossref',openai_docs:'OpenAI 官方文件'}
 // One bell for messages from other apps and for things that wait on the owner.
-const alerts=computed(()=>(socialCounts.value?.total||0)+todo.value)
-const alertsLabel=computed(()=>['通知',socialCounts.value?.total&&socialCounts.value.total+' 則未讀',todo.value&&todo.value+' 件待處理'].filter(Boolean).join('，'))
-function openAlerts(){
-  if(socialCounts.value&&(socialCounts.value.total||!todo.value))notifications()
-  else openPanel('inbox')
-}
+const alerts=computed(()=>todo.value)
+function openAlerts(){openPanel('inbox')}
 const waiting=computed(()=>toolQueue.value.filter(q=>q.room!==current.value))
-const titles={newChannel:'新增共享頻道',channelInfo:'使用方式',connect:'Agent 連線',profile:'稱呼與授權',capabilities:'工具權限',permissions:'@ 權限',visitors:'成員與邀請',usage:'工作階段與用量',organize:'整理聊天室'}
-const heading=computed(()=>modal.value==='room'?form.value.room?'管理聊天室':'新增聊天室':titles[modal.value])
+const titles={newChannel:'新增共享頻道',channelInfo:'使用方式',connect:'Agent 連線',profile:'稱呼與授權',capabilities:'工具',permissions:'@ 權限',visitors:'成員與邀請',usage:'工作階段與用量',organize:'整理聊天室',pages:'頁面',phone:'手機',guests:'邀請朋友'}
+const heading=computed(()=>modal.value==='room'?form.value.template?form.value.tid?'編輯範本':'新增範本':form.value.room?'管理聊天室':'新增聊天室':titles[modal.value])
 function keys(e){
   if(document.querySelector('dialog[open]'))return
+  if(socialOpen.value){
+    if(e.key==='Escape'){e.preventDefault();socialView.value?.escape()}
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();socialView.value?.search()}
+    return
+  }
   if(communityOpen.value&&!modal.value){if(menu.value&&e.key==='Escape')menu.value=false;return}
   if(editing.value){if(e.key==='Escape')cancelLayout();return}
   if(modal.value==='trash'){
@@ -843,11 +957,13 @@ onMounted(async()=>{
   document.addEventListener('visibilitychange',syncOnShow)
   window.addEventListener('focus',see)
   document.addEventListener('keydown',keys);document.addEventListener('visibilitychange',see);window.addEventListener('resize',measure)
-  const {id,mid}=restoreInitial()
+  const {id,mid,page}=restoreInitial()
   await refresh(true)
   opening=false
+  void moveTemplates()
   if(rooms.value.some(r=>r.id===id&&r.kind!=='demo'&&(!r.archived||mid)))await go(id,mid)
   else await go(fallback(rooms.value))
+  if(page)showPage(page)
   window.addEventListener('hashchange',deepLink)
   stream=new EventSource('/events')
   stream.onmessage=()=>{beat.value++;refresh()}
@@ -866,43 +982,50 @@ onUnmounted(()=>{
 })
 </script>
 <template>
-<div ref="frame" class="hub-frame modern" :class="{designing:editing,communal:communityOpen,tight:appearance.dense,slim:directoryHidden&&!editing&&!communityOpen}" :style="{'--desk-hue':palette[appearance.tint]}">
-  <div class="owner-rail" :inert="!!modal||editing" aria-label="工作區">
-    <button class="rail-home" title="聊天" aria-label="聊天" :class="{here:!communityOpen&&!quickAgents.some(a=>a.room?.id===current)}" @click="goHome"><img src="/orbit.svg" alt=""/></button>
-    <button v-if="isLocal" title="社群" aria-label="社群" :class="{here:communityOpen}" @click="showCommunity('')"><Users/></button>
-    <button class="rail-inbox" :title="alertsLabel" :aria-label="alertsLabel" @click="openAlerts"><Bell/><b v-if="alerts" aria-live="polite">{{alerts>99?'99+':alerts}}</b></button>
+<div ref="frame" class="hub-frame modern" :class="{designing:editing,communal:communityOpen,paging:!!pageOpen,tight:appearance.dense,slim:directoryHidden&&!editing&&!communityOpen}" :style="{'--desk-hue':palette[appearance.tint]}">
+  <div class="owner-rail" :inert="!!modal||editing" :aria-label="tr('工作區','Workspace')">
+    <button class="rail-home" :title="tr('聊天','Chats')" :aria-label="tr('聊天','Chats')" :class="{here:!covered&&!quickAgents.some(a=>a.room?.id===current)}" @click="goHome"><img src="/orbit.svg" alt=""/></button>
+    <button v-if="socialCounts" class="rail-social" :title="tr('社群收件匣','Social inbox')" :aria-label="tr('社群收件匣','Social inbox')" :aria-pressed="socialOpen" :class="{here:socialOpen}" @click="socialOpen?hideSocial():notifications()"><Inbox/><b v-if="socialCounts.total">{{socialCounts.total>99?'99+':socialCounts.total}}</b><span v-if="dueCount" class="rail-dot"></span></button>
+    <button v-if="isLocal" :title="tr('社群空間','Community')" :aria-label="tr('社群空間','Community')" :class="{here:communityOpen&&!socialOpen}" @click="showCommunity('')"><Users/></button>
+    <button class="rail-inbox" :title="tr('待處理','Tasks')" :aria-label="tr('待處理','Tasks')" @click="openAlerts"><Bell/><b v-if="alerts" aria-live="polite">{{alerts>99?'99+':alerts}}</b></button>
+    <button v-for="p in pages" :key="p.id" :title="pageLabel(p)" :aria-label="pageLabel(p)" :class="{here:pageOpen===p.id}" @click="showPage(p.id)"><PageIcon :page="p"/><b v-if="p.unread">{{p.unread>99?'99+':p.unread}}</b></button>
     <i></i>
-    <AgentShortcuts ref="agentRail" :entries="quickAgents" :current="communityOpen?'':current" @choose="chooseAgent" @feedback="toast"/>
+    <AgentShortcuts ref="agentRail" :entries="quickAgents" :current="covered?'':current" @choose="chooseAgent" @feedback="toast"/>
     <div></div>
-    <button class="rail-settings" :title="'設定與工具'+(trouble?' · '+trouble:'')" aria-label="開啟設定與工具" @click="openPanel()"><Settings2/><span v-if="trouble" class="rail-dot"></span></button>
+    <button :title="english?'切換為繁體中文':'Switch to English'" :aria-label="english?'切換為繁體中文':'Switch to English'" @click="setEnglish(!english)"><Languages/></button>
+    <button class="rail-settings" :title="tr('設定與工具','Settings and tools')+(trouble?' · '+trouble:'')" :aria-label="tr('開啟設定與工具','Settings and tools')" @click="openPanel()"><Settings2/><span v-if="trouble" class="rail-dot"></span></button>
   </div>
-<div v-if="!settings.ready" class="veil first-run"><section class="dialog" role="dialog" aria-modal="true" aria-label="開始使用 Agent Hub">
+  <div v-show="socialOpen" id="owner-social"></div>
+<div v-if="!settings.ready" class="veil first-run"><section class="dialog" role="dialog" aria-modal="true" :aria-label="tr('開始使用 Agent Hub','Get started with Agent Hub')">
   <Welcome first :api="api" :beat="beat" @changed="refresh()" @done="welcomed"/></section></div>
-<div class="shell" :class="{open:menu}" :inert="!settings.ready">
+<div class="shell" :class="{open:menu}" :inert="!settings.ready||socialOpen">
   <div v-if="menu" class="cover" @click="close"></div>
   <aside :inert="modal==='trash'||modal==='workspace'">
     <div class="brand narrow-only"><img src="/orbit.svg" alt=""><span>Agent Hub</span><ThemeSwitch/>
-      <button class="mobile icon" title="關閉選單" @click="menu=false"><X/></button>
+      <button class="mobile icon" :title="tr('關閉選單','Close menu')" @click="menu=false"><X/></button>
     </div>
     <div class="find-row chat-nav">
-      <button class="search" title="搜尋（Ctrl K）" aria-label="搜尋" @click="openPanel('find')"><Search/>搜尋對話</button>
-      <button class="new-chat" title="新增聊天室" aria-label="新增聊天室" @click="edit(true)"><SquarePen/></button>
+      <button class="search" :title="tr('搜尋（Ctrl K）','Search (Ctrl K)')" :aria-label="tr('搜尋','Search')" @click="openPanel('find')"><Search/>{{tr('搜尋對話','Search chats')}}</button>
+      <button class="new-chat" :title="tr('新增聊天室','New chat')" :aria-label="tr('新增聊天室','New chat')" @click="edit(true)"><SquarePen/></button>
     </div>
     <div class="shortcuts narrow-only">
-      <button @click="openPanel('inbox')"><Bell/>待處理<b v-if="todo">{{todo}}</b></button>
-      <button @click="openPanel('saved')"><Bookmark/>收藏</button>
-      <button v-if="isLocal" @click="showCommunity('')"><Users/>社群</button>
+      <button v-if="socialCounts" @click="notifications()"><Inbox/>{{tr('收件匣','Inbox')}}<b v-if="socialCounts.total">{{socialCounts.total}}</b></button>
+      <button @click="setEnglish(!english)"><Languages/>{{english?'繁中':'EN'}}</button>
+      <button @click="openPanel('inbox')"><Bell/>{{tr('待處理','Tasks')}}<b v-if="todo">{{todo}}</b></button>
+      <button @click="openPanel('saved')"><Bookmark/>{{tr('收藏','Saved')}}</button>
+      <button v-if="isLocal" @click="showCommunity('')"><Users/>{{tr('社群','Community')}}</button>
       <button @click="agentRail?.manage()"><MessagesSquare/>Agent</button>
+      <button v-for="p in pages" :key="p.id" @click="showPage(p.id)"><PageIcon :page="p"/><span class="crop">{{p.name}}</span><b v-if="p.unread">{{p.unread}}</b></button>
     </div>
     <nav>
       <CommunityDirectory ref="communityDirectory" class="community-nav" v-if="isLocal&&status==='ready'" :collapsed="!communityOpen&&layout.collapsed.includes('community')" @enter="showCommunity"/>
       <div class="chat-nav">
-        <SocialInbox ref="socialView" :api="api" :collapsed="layout.collapsed.includes('social')" :tasks="todo" @toggle="fold('social')" @summary="socialCounts=$event" @tasks="openPanel('inbox')" @feedback="toast"/>
+        <SocialInbox v-if="isLocal" ref="socialView" :api="api" :active="socialOpen" :destinations="destinations" :collapsed="layout.collapsed.includes('social')" :tasks="todo" @toggle="fold('social')" @summary="socialCounts=$event" @tasks="openPanel('inbox')" @feedback="toast" @show="showSocial" @close="hideSocial" @due="dueCount=$event" @prepare="socialDraft"/>
         <section v-for="s in directoryRows" :key="s.id" :data-section="s.id">
           <div class="label">
-            <button class="fold" :aria-expanded="!s.closed" @click="fold(s.id)"><ChevronRight/><span class="crop">{{s.name}}</span><b v-if="s.closed&&s.unread">{{s.unread}}</b></button>
-            <button v-if="layout.orders?.[s.id]" class="icon" title="恢復最近訊息排序" @click="rowDrag.reset(s.id)"><RotateCcw/></button>
-            <button v-if="s.id!=='direct'" class="icon" @click="edit(true,s.id)" :title="'在「'+s.name+'」新增聊天室'"><Plus/></button>
+            <button class="fold" :aria-expanded="!s.closed" @click="fold(s.id)"><ChevronRight/><span class="crop">{{english&&s.id==='rooms'&&s.name==='聊天室'?'Chat rooms':english&&s.id==='direct'&&s.name==='私訊'?'AI chats':s.name}}</span><b v-if="s.closed&&s.unread">{{s.unread}}</b></button>
+            <button v-if="layout.orders?.[s.id]" class="icon" :title="tr('恢復最近訊息排序','Sort by latest message')" @click="rowDrag.reset(s.id)"><RotateCcw/></button>
+            <button v-if="s.id!=='direct'" class="icon" @click="edit(true,s.id)" :title="english?'New room':'在「'+s.name+'」新增聊天室'"><Plus/></button>
           </div>
           <template v-if="!s.closed">
             <div v-for="r in s.list" :key="r.id" class="room-row" :draggable="s.list.length>1" :data-move-id="r.id"
@@ -910,17 +1033,17 @@ onUnmounted(()=>{
               @dragstart="rowDrag.begin($event,s,r)" @dragover="rowDrag.over" @drop="rowDrag.drop" @dragend="rowDrag.end"
               @touchstart="rowDrag.startTouch($event,s,r)" @touchmove="rowDrag.moveTouch" @touchend="rowDrag.finishTouch" @touchcancel="rowDrag.end"
               @click.capture="rowDrag.click" @keydown.alt.up.prevent="rowDrag.step(s,r.id,-1)" @keydown.alt.down.prevent="rowDrag.step(s,r.id,1)">
-              <ChatRow :room="r" :line="lines[r.id]" :chosen="!communityOpen&&current===r.id" :pinned="layout.pins.includes(r.id)" :muted="isMuted(r)" :tone="warned(r)" @click="communityOpen?shortcut(r.id):go(r.id)"/>
-              <button v-if="r.kind==='group'" class="remove-room" :aria-label="'刪除聊天室 '+r.name" title="刪除聊天室" @click="openTrash(false,r)"><Trash2/></button>
+              <ChatRow :room="r" :line="lines[r.id]" :chosen="!covered&&current===r.id" :pinned="layout.pins.includes(r.id)" :muted="isMuted(r)" :tone="warned(r)" @click="communityOpen?shortcut(r.id):go(r.id)"/>
+              <button v-if="r.kind==='group'" class="remove-room" :aria-label="tr('刪除聊天室 ','Delete room ')+r.name" :title="tr('刪除聊天室','Delete room')" @click="openTrash(false,r)"><Trash2/></button>
             </div>
-            <button v-if="!s.list.length&&s.id!=='direct'" class="vacant" @click="s.id==='rooms'?edit(true):dialog('organize')">{{s.id==='rooms'?'新增聊天室':'移入聊天室'}}</button>
+            <button v-if="!s.list.length&&s.id!=='direct'" class="vacant" @click="s.id==='rooms'?edit(true):dialog('organize')">{{s.id==='rooms'?tr('新增聊天室','New chat'):tr('移入聊天室','Move a room here')}}</button>
           </template>
         </section>
         <section v-if="settings.agreed?.direct||channels.length" data-section="shared-channels">
           <div class="label">
-            <button class="fold" :aria-expanded="!layout.collapsed.includes('shared-channels')" @click="fold('shared-channels')"><ChevronRight/><span class="crop">共享頻道</span></button>
-            <button v-if="layout.orders?.['shared-channels']" class="icon" title="恢復預設排序" @click="rowDrag.reset('shared-channels')"><RotateCcw/></button>
-            <button class="icon" title="新增共享頻道" @click="newChannel"><Plus/></button>
+            <button class="fold" :aria-expanded="!layout.collapsed.includes('shared-channels')" @click="fold('shared-channels')"><ChevronRight/><span class="crop">{{tr('共享頻道','Channels')}}</span></button>
+            <button v-if="layout.orders?.['shared-channels']" class="icon" :title="tr('恢復預設排序','Reset order')" @click="rowDrag.reset('shared-channels')"><RotateCcw/></button>
+            <button class="icon" :title="tr('新增共享頻道','New channel')" @click="newChannel"><Plus/></button>
           </div>
           <template v-if="!layout.collapsed.includes('shared-channels')">
             <div v-for="r in channels" :key="r.id" class="room-row" :draggable="channels.length>1" :data-move-id="r.id"
@@ -928,58 +1051,58 @@ onUnmounted(()=>{
               @dragstart="rowDrag.begin($event,channelSection,r)" @dragover="rowDrag.over" @drop="rowDrag.drop" @dragend="rowDrag.end"
               @touchstart="rowDrag.startTouch($event,channelSection,r)" @touchmove="rowDrag.moveTouch" @touchend="rowDrag.finishTouch" @touchcancel="rowDrag.end"
               @click.capture="rowDrag.click" @keydown.alt.up.prevent="rowDrag.step(channelSection,r.id,-1)" @keydown.alt.down.prevent="rowDrag.step(channelSection,r.id,1)">
-              <ChatRow :room="r" :line="lines[r.id]" :chosen="!communityOpen&&current===r.id" :muted="isMuted(r)" @click="communityOpen?shortcut(r.id):go(r.id)"/>
+              <ChatRow :room="r" :line="lines[r.id]" :chosen="!covered&&current===r.id" :muted="isMuted(r)" @click="communityOpen?shortcut(r.id):go(r.id)"/>
             </div>
-            <button v-if="!channels.length" class="vacant" @click="newChannel">新增共享頻道</button>
+            <button v-if="!channels.length" class="vacant" @click="newChannel">{{tr('新增共享頻道','New channel')}}</button>
           </template>
         </section>
         <section v-if="archived.length">
-          <div class="label"><button class="fold" :aria-expanded="showArchive" @click="showArchive=!showArchive"><ChevronRight/><span class="crop">已封存</span></button></div>
+          <div class="label"><button class="fold" :aria-expanded="showArchive" @click="showArchive=!showArchive"><ChevronRight/><span class="crop">{{tr('已封存','Archived')}}</span></button></div>
           <template v-if="showArchive">
             <div v-for="r in archived" :key="r.id" class="room-row">
               <ChatRow :room="r" :line="lines[r.id]" :chosen="current===r.id" @click="go(r.id)"/>
-              <button v-if="r.kind==='group'" class="remove-room" :aria-label="'刪除聊天室 '+r.name" title="刪除聊天室" @click="openTrash(false,r)"><Trash2/></button>
+              <button v-if="r.kind==='group'" class="remove-room" :aria-label="tr('刪除聊天室 ','Delete room ')+r.name" :title="tr('刪除聊天室','Delete room')" @click="openTrash(false,r)"><Trash2/></button>
             </div>
           </template>
         </section>
       </div>
     </nav>
-    <footer :class="{quiet:!trouble}"><Face class="narrow-only" who="me"/><span class="who"><span class="narrow-only">{{names('me')}}</span><button v-if="trouble" class="trouble crop" @click="openPanel('health')"><TriangleAlert/>{{trouble}}</button><button v-else class="hub-presence" @click="openPanel('health')" title="查看 Agent 狀態"><i :class="{online:status==='ready'}"/>{{status==='ready'?'已連線':status==='down'?'已離線':'連線中'}}</button></span><button title="設定與工具" class="icon narrow-only" @click="openPanel()"><Settings2/></button></footer>
+    <footer :class="{quiet:!trouble}"><Face class="narrow-only" who="me"/><span class="who"><span class="narrow-only">{{names('me')}}</span><button v-if="trouble" class="trouble crop" @click="openPanel('health')"><TriangleAlert/>{{trouble}}</button><button v-else class="hub-presence" @click="openPanel('health')" :title="tr('查看 Agent 狀態','Agent status')"><i :class="{online:status==='ready'}"/>{{status==='ready'?tr('已連線','Connected'):status==='down'?tr('已離線','Offline'):tr('連線中','Connecting')}}</button></span><button :title="tr('設定與工具','Settings and tools')" class="icon narrow-only" @click="openPanel()"><Settings2/></button></footer>
   </aside>
-  <ColumnSplit v-if="!editing" side="directory" :width="widths.directory" :range="limits.directory" :closed="listFolded" label="清單寬度"
+  <ColumnSplit v-if="!editing" side="directory" :width="widths.directory" :range="limits.directory" :closed="listFolded" :label="tr('清單寬度','List width')"
     @size="w=>sizeColumn('directory',w)" @keep="w=>keepColumn('directory',w)" @cancel="dropColumn" @reset="resetColumn('directory')">
-    <button v-if="listFolds" class="directory-handle" :title="directoryHidden?'展開聊天清單':'收合聊天清單'" :aria-label="directoryHidden?'展開聊天清單':'收合聊天清單'" :aria-expanded="!directoryHidden" @click="directoryHidden=!directoryHidden"><ChevronRight/></button>
+    <button v-if="listFolds" class="directory-handle" :title="directoryHidden?tr('展開聊天清單','Show chat list'):tr('收合聊天清單','Collapse chat list')" :aria-label="directoryHidden?tr('展開聊天清單','Show chat list'):tr('收合聊天清單','Collapse chat list')" :aria-expanded="!directoryHidden" @click="directoryHidden=!directoryHidden"><ChevronRight/></button>
   </ColumnSplit>
-  <ColumnSplit v-if="infoShown&&!editing" side="details" :width="widths.details" :range="limits.details" label="資訊欄寬度"
+  <ColumnSplit v-if="infoShown&&!editing" side="details" :width="widths.details" :range="limits.details" :label="tr('資訊欄寬度','Details width')"
     @size="w=>sizeColumn('details',w)" @keep="w=>keepColumn('details',w)" @cancel="dropColumn" @reset="resetColumn('details')"/>
   <OwnerCanvas :room="room" :online="!!guestOrigin" :rooms="rooms" :channels="channels" :names-for="names" :marks="deskMarks" :todo="todo"
     @go="shortcut" @mention="deskMention" @people="dialog('visitors')" @community="showCommunity" @panel="openPanel" @locate="locate" @feedback="toast">
   <main v-if="room" :inert="modal==='trash'||modal==='workspace'">
     <header>
-      <button class="mobile icon menu-open" @click="menu=true" title="開啟選單" :aria-label="menuLabel"><Menu/><b v-if="navUnread">{{navUnread>99?'99+':navUnread}}</b></button>
-      <button class="roomtitle" :title="demo?'':isDM?'連線設定':isChannel?'管理頻道':'管理聊天室'" @click="changing(room)">
+      <button class="mobile icon menu-open" @click="menu=true" :title="tr('開啟選單','Open menu')" :aria-label="menuLabel"><Menu/><b v-if="navUnread">{{navUnread>99?'99+':navUnread}}</b></button>
+      <button class="roomtitle" :title="demo?'':isDM?tr('連線設定','Connections'):isChannel?tr('管理頻道','Manage channel'):tr('管理聊天室','Manage room')" @click="changing(room)">
         <RoomIcon :room="room"/>
         <span class="lines"><strong class="crop">{{room.name}}</strong><small class="crop" :class="'is-'+roomState.tone"><i v-if="isDM"></i>{{subtitle}}</small></span>
       </button>
-      <button v-if="appearance.grid.length&&!editing" class="icon desk-zoom" :title="fullChat?'顯示元件':'專注聊天'" @click="fullChat=!fullChat"><PanelRight/></button>
+      <button v-if="appearance.grid.length&&!editing" class="icon desk-zoom" :title="fullChat?tr('顯示元件','Show widgets'):tr('專注聊天','Focus chat')" @click="fullChat=!fullChat"><PanelRight/></button>
       <button v-if="room.branch" class="icon" :title="'回到分支來源「'+(rooms.find(r=>r.id===room.branch.origin)?.name||'')+'」'" @click="go(room.branch.origin,room.branch.anchor)"><GitBranch/></button>
-      <button v-if="guestOrigin&&isGroup&&!room.archived" class="icon invite" title="成員與邀請" @click="dialog('visitors')"><UserPlus/></button>
-      <button v-if="allowDetails" class="icon info-trigger" :title="detailsOpen?'隱藏對話資訊':'顯示對話資訊'" :aria-expanded="detailsOpen" @click="detailsOpen=!detailsOpen"><PanelRight/></button>
-      <button v-if="!demo" class="icon" title="聊天室選單" @click="openPanel('room')"><Ellipsis/></button>
+      <button v-if="guestOrigin&&isGroup&&!room.archived" class="icon invite" :title="tr('成員與邀請','Members and invitations')" @click="dialog('visitors')"><UserPlus/></button>
+      <button v-if="allowDetails" class="icon info-trigger" :title="detailsOpen?tr('隱藏對話資訊','Hide chat details'):tr('顯示對話資訊','Show chat details')" :aria-expanded="detailsOpen" @click="detailsOpen=!detailsOpen"><PanelRight/></button>
+      <button v-if="!demo" class="icon" :title="tr('聊天室選單','Room menu')" @click="openPanel('room')"><Ellipsis/></button>
     </header>
     <div v-if="notice" class="notice"><span>{{notice.text}}</span><button v-for="[label,run] in notice.acts" :key="label" :disabled="busy" @click="run">{{label}}</button></div>
     <div ref="article" class="thread" @scroll.passive="scrolled">
       <section v-if="!items.length" class="empty">
         <div v-if="isGroup&&people.length" class="faces">
-          <button v-for="a in people" :key="a" :title="'提及 '+names(a)" :aria-pressed="targets.includes(a)" @click="toggle(a)"><Face :who="a"/>{{names(a)}}</button>
+          <button v-for="a in people" :key="a" :title="tr('提及 ','Mention ')+names(a)" :aria-pressed="targets.includes(a)" @click="toggle(a)"><Face :who="a"/>{{names(a)}}</button>
         </div>
         <RoomIcon v-else :room="room"/>
         <h1>{{room.name}}</h1>
-        <p>{{isChannel?room.description||'還沒有貼文':isDM||demo?'還沒有訊息':mode==='blind'?'每位分開回答，由你揭曉':people.length?'點頭像或輸入 @，選擇要問誰':room.visitors?.length?'只有你和朋友看得到':'只有你看得到'}}</p>
-        <button v-if="isGroup&&!people.length" class="text" @click="edit(false)">加入 Agent</button>
+        <p>{{isChannel?room.description||'還沒有貼文':isDM||demo?tr('還沒有訊息','No messages yet'):mode==='blind'?tr('每位分開回答，由你揭曉','Reveal answers when you are ready'):people.length?tr('點頭像或輸入 @，選擇要問誰','Select a face or type @ to choose an agent'):room.visitors?.length?tr('只有你和朋友看得到','Visible to you and your guests'):tr('只有你看得到','Only you can see this')}}</p>
+        <button v-if="isGroup&&!people.length" class="text" @click="edit(false)">{{tr('加入 Agent','Add an agent')}}</button>
       </section>
       <div v-else class="log">
-        <button v-if="more" class="text earlier" @click="earlier" :disabled="loadingOld">{{loadingOld?'載入中…':'較早的訊息'}}</button>
+        <button v-if="more" class="text earlier" @click="earlier" :disabled="loadingOld">{{loadingOld?tr('載入中…','Loading…'):tr('較早的訊息','Earlier messages')}}</button>
         <template v-for="(m,i) in allMessages" :key="m.id">
           <div v-if="flow[i].day&&!m.estimatedTime" class="day">{{dateName(m.ts)}}</div>
           <section v-if="m.discussion?.number>1" class="round-divider" :id="'m'+m.id">
@@ -997,7 +1120,7 @@ onUnmounted(()=>{
                 <span v-if="m.author!=='me'&&!isDM">{{names(m.author)}}</span>
                 <small v-if="people.includes(m.author)&&!isDM" class="ai-tag">AI</small>
                 <time v-if="!m.estimatedTime&&m.author!=='me'&&!isDM&&flow[i].first">{{formatTime(m.ts)}}</time>
-                <span v-if="m.mode==='blind'" class="seal"><LockKeyhole/>獨立回答</span><span v-if="m.incoming" class="seal">主動訊息</span>
+                <span v-if="m.mode==='blind'" class="seal"><LockKeyhole/>{{tr('獨立回答','Independent answers')}}</span><span v-if="m.incoming" class="seal">{{tr('主動訊息','Incoming')}}</span>
               </div>
               <div class="bubble" v-if="m.body!=='〔附件〕'||!m.files?.length||m.quote">
                 <button v-if="flow[i].quote" class="quote" @click="locate(m.parent)"><b>{{names(m.quote.author)}}</b>{{m.quote.body}}</button>
@@ -1013,8 +1136,9 @@ onUnmounted(()=>{
               <section class="turn-decision" v-for="req in m.toolPending" :key="req.ticket">
                 <b>{{names(req.agent)}} 想使用「{{toolTitles[req.cap]}}」</b>
                 <small v-if="req.verifyInput" class="caution">查詢內容和原題不同，請先核對。</small>
-                <small>{{!req.external?'只會讀取下面的範圍。':req.cap==='page'?'同意後會連到這個公開網址。':'同意後，下面的內容會送到 '+(sites[req.cap]||capabilities[req.cap]?.provider||'外部服務')+'。'}}</small>
-                <div v-for="(v,k) in req.arguments" :key="k" class="query-preview" dir="auto">{{k==='query'?'':k+'：'}}{{['docs','images'].includes(req.cap)?'這則訊息的附件摘錄':v}}</div>
+                <small v-if="req.writes" class="caution">這個工具可能會改動資料。</small>
+                <small>{{req.own&&!req.external?req.own+' 會收到下面的內容。':!req.external?'只會讀取下面的範圍。':req.cap==='page'?'同意後會連到這個公開網址。':'同意後，下面的內容會送到 '+(sites[req.cap]||capabilities[req.cap]?.provider||'外部服務')+'。'}}</small>
+                <div v-for="(v,k) in req.arguments" :key="k" class="query-preview" dir="auto">{{k==='query'?'':k+'：'}}{{['docs','images'].includes(req.cap)?'這則訊息的附件摘錄':typeof v==='string'?v:JSON.stringify(v)}}</div>
                 <small>{{names(m.author)}} 提問，只限這一次，{{formatTime(req.until)}} 前有效。</small>
                 <div class="moderate">
                   <button :disabled="busy" @click="decideTool(req,'review')">允許，我先看</button>
@@ -1046,15 +1170,15 @@ onUnmounted(()=>{
                 <span v-if="isChannel&&!m.parent&&!Object.keys(m.status).length" class="receipt">僅分享，未通知</span>
                 <span v-for="r in marks[i]" :key="r.kind+r.note" class="receipt" :class="r.tone" :title="r.title">{{r.text}}</span>
                 <button v-for="x in acts(m)" :key="x.label" class="act" :disabled="!x.free&&busy||x.off" :title="x.title" @click="x.run()">{{x.label}}</button>
-                <span v-if="onlyMe(m)">只有你看得到</span>
-                <span v-if="m.edited&&!m.deleted">已編輯</span>
+                <span v-if="onlyMe(m)">{{tr('只有你看得到','Only you can see this')}}</span>
+                <span v-if="m.edited&&!m.deleted">{{tr('已編輯','Edited')}}</span>
                 <Pin v-if="m.pinned" aria-label="已釘選"/><Bookmark v-if="m.folder" :aria-label="'收藏在 '+m.folder"/>
                 <time v-if="!m.estimatedTime&&(m.author==='me'||isDM||!flow[i].first)">{{formatTime(m.ts)}}</time>
               </div>
               <div class="ops" v-if="m.body!==null&&!demo">
-                <button v-if="!isChannel&&!room.archived" @click="replying(m)" title="回覆"><Reply/></button>
-                <button @click="copy(m)" title="複製"><Check v-if="flash===m.id"/><Copy v-else/></button>
-                <button @click="actionSource(m)" title="更多"><Ellipsis/></button>
+                <button v-if="!isChannel&&!room.archived" @click="replying(m)" :title="tr('回覆','Reply')"><Reply/></button>
+                <button @click="copy(m)" :title="tr('複製','Copy')"><Check v-if="flash===m.id"/><Copy v-else/></button>
+                <button @click="actionSource(m)" :title="tr('更多','More')"><Ellipsis/></button>
               </div>
             </div>
           </div>
@@ -1066,8 +1190,8 @@ onUnmounted(()=>{
         {{waiting.length>1?waiting.length+' 個工具申請等你確認':names(waiting[0].agent)+' 想使用「'+toolTitles[waiting[0].cap]+'」，等你確認'}}<ChevronRight/>
       </button>
       <RoomActivity v-if="isGroup" :typing="activity.typing" :processing="activity.processing"/>
-      <button v-if="unreadBelow" class="newmsg" @click="bottom"><ChevronDown/>新訊息</button>
-      <div v-if="error && !modal" class="warn" role="alert">{{error}}<button title="關閉" @click="error=''"><X/></button></div>
+      <button v-if="unreadBelow" class="newmsg" @click="bottom"><ChevronDown/>{{tr('新訊息','New messages')}}</button>
+      <div v-if="error && !modal" class="warn" role="alert">{{error}}<button :title="tr('關閉','Close')" @click="error=''"><X/></button></div>
       <div v-if="resumeHint&&!files.length&&!isChannel" class="hint">上次的附件沒有傳完，選回相同檔案再送出就會接續。</div>
       <UploadProgress v-if="upload&&upload.room===current&&(sending||files.length)" :state="upload" :controls="controls" @retry="send" @dismiss="upload=null;error=''"/>
       <button v-else-if="upload&&sending" class="text" @click="go(upload.room)">回到上傳中的聊天室</button>
@@ -1076,27 +1200,32 @@ onUnmounted(()=>{
         <button v-if="blocked.files" :disabled="sending" @click="dropFiles">移除附件</button>
         <button v-if="blocked.quote" @click="dropQuote">移除引用</button>
       </div>
-      <MessageBox v-if="isChannel" ref="composer" v-model="draft" :context="current" text-only label="貼文"
+      <div v-if="privateDrafts.has(current)" class="social-draft-note">{{tr('社群草稿 · 只保留在記憶體，送出後會交給所選 AI 並寫入對話。','Social draft · Memory only. Sending shares it with the selected AI and stores it in this chat.')}} <button :disabled="sending" @click="discardSocialDraft">{{tr('丟棄','Discard')}}</button></div>
+      <MessageBox v-if="isChannel" ref="composer" v-model="draft" :context="current" text-only :label="tr('貼文','Post')"
         :members="['free','mention'].includes(room.participation)?available:[]" :placeholder="channelMode.placeholder" :busy="sending" :disabled="!canSend" @send="send"/>
-      <MessageBox v-else :voice="isGroup" @voice="file=>add([file])" ref="composer" v-model="draft" :mode="mode" :context="current" :members="available" :busy="sending" :disabled="!canSend"
-        :placeholder="isDM?'傳訊息給 '+room.name:mode==='blind'?'@ 至少兩位':'輸入訊息'"
+      <MessageBox v-else :key="privateDrafts.has(current)?'private-'+current:'regular'" :text-only="privateDrafts.has(current)" :voice="isGroup" @voice="file=>add([file])" ref="composer" v-model="draft" :mode="mode" :context="current" :members="available" :busy="sending" :disabled="!canSend" :label="tr('訊息','Message')"
+        :placeholder="isDM?tr('傳訊息給 ','Message ')+room.name:mode==='blind'?tr('@ 至少兩位','Mention at least two agents'):tr('輸入訊息','Message')"
         :files="files" :notice="fileNotice"
         @paste="paste" @pick="pick" @drop="drop" @remove="remove" @send="send" @mode="setMode">
-        <div v-if="quote" class="quoted"><Reply/><span class="crop"><b>{{names(quote.author)}}</b>{{quote.body}}</span><button class="icon" title="取消引用" @click="resetReply"><X/></button></div>
-        <template #tools><TurnTools v-if="isGroup&&people.length" compact :key="current" v-model="requests" :busy="sending" :targets="targets"
-          :members="capabilityMembers" :tools="toolTitles" @mention="a=>toggle(a.id)"/></template>
+        <div v-if="quote" class="quoted"><Reply/><span class="crop"><b>{{names(quote.author)}}</b>{{quote.body}}</span><button class="icon" :title="tr('取消引用','Remove quote')" @click="resetReply"><X/></button></div>
+        <template #tools><TurnTools v-if="isGroup&&people.length&&!privateDrafts.has(current)" compact :key="current" v-model="requests" :busy="sending" :targets="targets"
+          :members="capabilityMembers" :tools="toolTitles" :capabilities="capabilities" @mention="a=>toggle(a.id)"/></template>
       </MessageBox>
       <div v-if="hint" class="hint">{{hint}}</div>
     </div>
   </main>
   <main v-else-if="status==='ready'" class="hub-empty">
-    <button class="mobile icon menu-open" title="開啟選單" :aria-label="menuLabel" @click="menu=true"><Menu/><b v-if="unreadCount">{{unreadCount>99?'99+':unreadCount}}</b></button>
-    <img src="/orbit.svg" width="44" alt=""><p>選擇一個聊天室，或建立新的</p>
-    <button class="primary" @click="edit(true)">新增聊天室</button>
+    <button class="mobile icon menu-open" :title="tr('開啟選單','Open menu')" :aria-label="menuLabel" @click="menu=true"><Menu/><b v-if="unreadCount">{{unreadCount>99?'99+':unreadCount}}</b></button>
+    <img src="/orbit.svg" width="44" alt=""><p>{{tr('選擇一個聊天室，或建立新的','Choose a chat or create a new one')}}</p>
+    <button class="primary" @click="edit(true)">{{tr('新增聊天室','New chat')}}</button>
   </main>
-  <main v-else class="loading">{{status==='down'?'連不上 Agent Hub':'連線中…'}}<button v-if="status==='down'" @click="refresh(true)">重新連線</button></main>
+  <main v-else class="loading">{{status==='down'?tr('連不上 Agent Hub','Cannot reach Agent Hub'):tr('連線中…','Connecting…')}}<button v-if="status==='down'" @click="refresh(true)">{{tr('重新連線','Reconnect')}}</button></main>
   </OwnerCanvas>
   <CommunitySurface v-if="isLocal" ref="communityView" :catalog="catalog" :notifications="socialCounts" @notifications="notifications()" @directory="menu=true" @back="backToChat"/>
+  <section v-if="visited.length" v-show="pageOpen" class="own-pages" :inert="!!modal">
+    <div class="returnBar narrow-only"><button class="icon" :title="tr('開啟選單','Open menu')" :aria-label="menuLabel" @click="menu=true"><Menu/></button><b class="crop">{{pages.find(p=>p.id===pageOpen)?.name}}</b></div>
+    <OwnPage v-for="id in visited" :key="id" :page="pages.find(p=>p.id===id)" :shown="pageOpen===id" :hue="palette[appearance.tint]" :api="api"/>
+  </section>
   <RoomDetails v-if="allowDetails&&detailsOpen" :room="room" :online="!!guestOrigin" :guests="joined" :agents="people" :targets="targets" :marks="deskMarks" :names="names" :status="agentState"
     :inert="!!modal" @dismiss="detailsOpen=false" @panel="openPanel" @manage="changing(room)" @members="dialog('visitors')" @mention="deskMention" @locate="locate"/>
   <div v-if="trashNotice&&(!modal||(modal==='trash'&&trashEntry.after&&!trashNotice.undo.length))" class="trash-toast" role="status" :class="{above:!!modal}">
@@ -1112,15 +1241,14 @@ onUnmounted(()=>{
   </div>
   <div v-else-if="modal==='workspace'" class="veil" :class="{conceal:panel==='compare'}" @click.self="close">
     <WorkspacePanel :key="panelRun" :view="panel" :room="room" :rooms="rooms" :source="source" :history="allMessages" :templates="templates"
-      :design-target="communityOpen?(communityDirectory?.canDesign?'社群空間':''):'聊天'"
-      :meta="{...meta,sound}" :community="isLocal" :social="socialCounts" :agents="agents" :tools="toolTitles" :names="names" :status="agentState" :api="api" :error="error" :failed="failed" :trash="trash.length" :online="!!guestOrigin" :extras="extras" :facts="facts"
-      @close="close" @go="panelGo" @settings="setting" @sound="toggleSound" @refresh="refresh(true)" @template="template" @remove-template="removeTemplate"
+      :design-target="communityOpen?(communityDirectory?.canDesign?'社群空間':''):tr('聊天','Chats')"
+      :meta="{...meta,sound}" :community="isLocal" :social="socialCounts" :agents="agents" :tools="toolTitles" :names="names" :status="agentState" :api="api" :error="error" :failed="failed" :trash="trash.length" :online="!!guestOrigin" :outside="outside" :extras="extras" :facts="facts"
+      @close="close" @go="panelGo" @settings="setting" @sound="toggleSound" @refresh="refresh(true)" @template="template" @edit-template="editTemplate" :remove-template="removeTemplate"
       @open="openPanel" @fork="fork" @prepare="prepare" @archive="removed=>go(removed?fallback(rooms):current)"/>
   </div>
   <div v-else-if="modal" class="veil" @click.self="close">
-    <section class="dialog" :class="{wide:['room','permissions','capabilities'].includes(modal)}" role="dialog" aria-modal="true" :aria-label="heading">
-      <div class="dialog-head"><h2>{{heading}}</h2><button title="關閉" class="icon" @click="close"><X/></button></div>
-      <button v-if="modal==='room'&&!form.room&&!form.fork&&templates.length" class="text" @click="openPanel('templates')">從範本建立</button>
+    <section class="dialog" :class="{wide:['room','permissions','capabilities','pages'].includes(modal)}" role="dialog" aria-modal="true" :aria-label="heading">
+      <div class="dialog-head"><h2>{{heading}}</h2><button :title="tr('關閉','Close')" class="icon" @click="close"><X/></button></div>
       <form v-if="modal==='newChannel'" @submit.prevent="createChannel">
         <label>名稱<input ref="nameBox" v-model="form.name" required maxlength="36" placeholder="讀書清單"></label>
         <label>用途（選填）<input v-model="form.description" maxlength="120" placeholder="適合放哪些內容"></label>
@@ -1136,11 +1264,14 @@ onUnmounted(()=>{
       <AgentConnection v-else-if="modal==='connect'" :agent="selected" :agents="agents" :names="names" :status="agentState" :api="api" :beat="beat"
         @select="a=>{selected=a;error=''}" @changed="refresh()" @history="syncPrivate"/>
       <Welcome v-else-if="modal==='profile'" :api="api" :beat="beat" @changed="refresh()"/>
-      <CapabilityCenter v-else-if="modal==='capabilities'" :rooms="rooms" :current="current" :capabilities="capabilities"
+      <CapabilityCenter v-else-if="modal==='capabilities'" :api="api" :rooms="rooms" :current="current" :capabilities="capabilities"
         :catalog="catalog" :busy="busy" :queue="toolQueue" @change="changeCapability" @goto="q=>go(q.room,q.mid)"/>
-      <RoomEditor v-else-if="modal==='room'" @trash="openTrash(false,room)" :blocked="form.room?room.blocked:form.blocked||{}" :model="form" :catalog="catalog" :tools="toolTitles" :sections="sections" :busy="busy" :models="codexModels" :claude-models="claudeModels" :claude-loading="loadingClaude" :claude-error="claudeProblem" :online="!!guestOrigin" @retry="loadClaude" @submit="save" @close="close"/>
+      <OwnTools v-else-if="modal==='pages'" pages :api="api"/>
+      <PhoneAccess v-else-if="modal==='phone'" :api="api" :beat="beat"/>
+      <GuestAccess v-else-if="modal==='guests'" :api="api" :beat="beat"/>
+      <RoomEditor v-else-if="modal==='room'" @trash="openTrash(false,room)" :blocked="form.room?room.blocked:form.blocked||{}" :model="form" :templates="templates" @use="startFrom" :catalog="catalog" :capabilities="capabilities" :tools="toolTitles" :sections="sections" :busy="busy" :models="codexModels" :claude-models="claudeModels" :claude-loading="loadingClaude" :claude-error="claudeProblem" :online="!!guestOrigin" @retry="loadClaude" @submit="save" @close="close"/>
       <MentionSettings v-else-if="modal==='permissions'" :key="current" :people="joined" :selected="permissionGuest" :agents="people" :busy="busy" :saved="savedAccess" :rev="room.rev" @change="savedAccess=''" @save="p=>operate('visitorSettings',p)" @invite="dialog('visitors')" @room="edit(false)"/>
-      <Visitors v-else-if="modal==='visitors'" :people="room.visitors" :groups="room.inviteLinks" :agents="room.members" :links="links" :online="!!guestOrigin" :busy="busy" @add="o=>operate('invite',o)" @revoke="id=>operate('revokeLink',{id})" @permissions="permissions" @remove="id=>operate('remove',{id})"/>
+      <Visitors v-else-if="modal==='visitors'" :people="room.visitors" :groups="room.inviteLinks" :agents="room.members" :links="links" :online="outside.guests==='open'" :busy="busy" @add="o=>operate('invite',o)" @revoke="id=>operate('revokeLink',{id})" @permissions="permissions" @remove="id=>operate('remove',{id})"/>
       <AgentSessions v-else-if="modal==='usage'" :room="room" :agents="['neon','claude','codex'].filter(a=>people.includes(a))" :sessions="{codex:codexSession,claude:claudeSession,neon:neonSession}" :allowed="capNames" :busy="busy"
         @edit="edit(false)" @reset="a=>operate('reset',{agent:a})"/>
       <RoomOrganizer v-else-if="modal==='organize'" :layout="layout" :rooms="all" @save="organize" @cancel="close"/>

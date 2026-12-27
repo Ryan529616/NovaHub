@@ -7,33 +7,76 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 
-// A list-derived LINE picture belongs to a particular retained Hub preview,
-// not to a display name. It need not have a Windows toast ID.
-sealed class LinePreviewPhotos {
-    sealed class Picture {
+// Optional artwork from this computer. Keep it out of the distributed site
+// and the guest page. Backgrounds do not count as decoded sender photos.
+static class SocialBadges {
+    internal static string Styles(string desktop){
+        var css=new StringBuilder();
+        foreach(string site in SocialNotifications.Sources){
+            var path=Path.Combine(desktop,"badges",site+".png");
+            try{
+                if(!File.Exists(path)||new FileInfo(path).Length>65536)continue;
+                var bytes=File.ReadAllBytes(path);
+                using(var input=new MemoryStream(bytes))
+                using(var icon=Image.FromStream(input,false,true)){
+                    if(icon.RawFormat.Guid!=System.Drawing.Imaging.ImageFormat.Png.Guid||
+                       icon.Width!=icon.Height||icon.Width<16||icon.Width>256)continue;
+                }
+                string badge=".sender."+site+">i";
+                css.Append(badge).Append("{width:16px;height:16px;right:-2px;bottom:-1px;border:0;border-radius:")
+                    .Append(site=="messenger"?"50%":"28%")
+                    .Append(";background:var(--paper);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}")
+                    .Append(badge).Append(">svg{display:none}")
+                    .Append(badge).Append("::after{content:'';position:absolute;inset:0;background:center/contain no-repeat url(data:image/png;base64,")
+                    .Append(Convert.ToBase64String(bytes)).Append(")}");
+            }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
+             catch(OutOfMemoryException){} // GDI+ also uses this for invalid images.
+        }
+        return css.ToString();
+    }
+}
+
+// One encrypted file per source. A picture only belongs to an exact retained
+// preview and conversation. A display name is never a persistent identity.
+class PreviewPhotos {
+    protected sealed class Picture {
         public string kind,jpeg,element;
     }
-    readonly string file;
-    readonly Dictionary<string,Picture> saved=new Dictionary<string,Picture>();
-    static readonly byte[] purpose=Encoding.ASCII.GetBytes("AgentHub/LinePreviewPhoto/1");
+    readonly string file,source;
+    protected readonly Dictionary<string,Picture> saved=new Dictionary<string,Picture>();
+    readonly byte[] purpose;
     const int MaxBytes=16777216;
     internal bool Error {get;private set;}
     internal int Restored {get;private set;}
     internal int Count {get{return saved.Count;}}
-    bool blocked;
-    static string Digest(string input){
+    protected bool blocked;
+    protected static string Digest(string input){
         if(String.IsNullOrEmpty(input))return null;
         using(var hash=SHA256.Create())return Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(input)));
     }
-    static string Key(SocialItem row){
+    protected static string Key(SocialItem row){
         return Digest(row.key+"\n"+row.threadKey);
     }
-    static bool Valid(Picture p){
-        return p!=null&&(p.kind=="lineContact"||p.kind=="lineGroup")&&p.jpeg!=null&&
+    // Restore before the website loads only when the retained receipts identify
+    // one account. The viewer digest never enters a page packet or a file name.
+    internal static string InstagramOwner(IEnumerable<SocialItem> items){
+        var owners=items.Where(i=>i.source=="instagram"&&i.igRoute&&i.igRecipient!=null)
+            .Select(i=>i.igRecipient).Distinct().Take(2).ToArray();
+        return owners.Length==1?owners[0]:null;
+    }
+    static string InstagramKey(SocialItem row,string owner){
+        return Digest(owner+"\n"+row.key+"\n"+row.threadKey);
+    }
+    bool Valid(Picture p){
+        return p!=null&&(source=="line"?(p.kind=="lineContact"||p.kind=="lineGroup"):p.kind==source+"Inbox")&&p.jpeg!=null&&
             p.jpeg.Length<=24000&&p.jpeg.StartsWith("data:image/jpeg;base64,",StringComparison.Ordinal);
     }
-    internal LinePreviewPhotos(string directory){
-        file=Path.Combine(directory,"line-preview-photos.bin");
+    internal PreviewPhotos(string directory,string source){
+        if(source!="line"&&source!="threads"&&source!="messenger"&&source!="instagram")throw new ArgumentException("source");
+        this.source=source;
+        // Preserve the existing LINE file name and DPAPI purpose exactly.
+        purpose=Encoding.ASCII.GetBytes("AgentHub/"+(source=="line"?"Line":source)+"PreviewPhoto/1");
+        file=Path.Combine(directory,source+"-preview-photos.bin");
         if(!File.Exists(file))return;
         try{
             if(new FileInfo(file).Length>MaxBytes)throw new InvalidDataException();
@@ -56,13 +99,50 @@ sealed class LinePreviewPhotos {
     }
     internal void Restore(IEnumerable<SocialItem> items){
         Restored=0;
-        foreach(var row in items.Where(i=>i.source=="line"&&i.threadKey!=null)){
+        string owner=source=="instagram"?InstagramOwner(items):null;
+        foreach(var row in items.Where(i=>i.source==source&&!String.IsNullOrEmpty(i.threadKey))){
+            if(source=="instagram"&&(owner==null||row.igRecipient!=null&&row.igRecipient!=owner))continue;
             Picture pic;
-            if(saved.TryGetValue(Key(row),out pic)){
+            if(saved.TryGetValue(owner==null?Key(row):InstagramKey(row,owner),out pic)){
+                if(owner!=null)row.igPhotoOwner=owner;
                 row.avatar=pic.jpeg;row.avatarKind=pic.kind;Restored++;
             }
         }
     }
+    internal void Sync(IEnumerable<SocialItem> items){
+        if(blocked)return;
+        var next=new Dictionary<string,Picture>();
+        string owner=source=="instagram"?InstagramOwner(items):null;
+        foreach(var row in items.Where(i=>i.source==source&&!String.IsNullOrEmpty(i.threadKey)).Take(NotificationHistory.Limit)){
+            if(source=="instagram"&&(owner==null||row.igPhotoOwner!=owner||row.igRecipient!=null&&row.igRecipient!=owner))continue;
+            string id=owner==null?Key(row):InstagramKey(row,owner);
+            Picture prior;
+            saved.TryGetValue(id,out prior);
+            var pic=new Picture{jpeg=row.avatar,kind=row.avatarKind,element=Digest(row.lineToken)};
+            if(prior!=null&&pic.element==null&&prior.jpeg==pic.jpeg)pic.element=prior.element;
+            if(Valid(pic))next[id]=pic;
+        }
+        if(!Error&&saved.Count==next.Count&&next.All(p=>saved.ContainsKey(p.Key)&&
+           saved[p.Key].jpeg==p.Value.jpeg&&saved[p.Key].kind==p.Value.kind&&saved[p.Key].element==p.Value.element))return;
+        if(next.Count==0){Clear();return;}
+        string tmp=file+".new";
+        try{
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer{MaxJsonLength=MaxBytes}.Serialize(next));
+            try{
+                var cipher=ProtectedData.Protect(bytes,purpose,DataProtectionScope.CurrentUser);
+                File.WriteAllBytes(tmp,cipher);
+                if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
+            }finally{Array.Clear(bytes,0,bytes.Length);}
+            saved.Clear();foreach(var pair in next)saved.Add(pair.Key,pair.Value);
+            Error=false;
+        }catch(Exception){Error=true;}
+        finally{try{if(File.Exists(tmp))File.Delete(tmp);}catch(Exception){Error=true;}}
+    }
+}
+
+sealed class LinePreviewPhotos : PreviewPhotos {
+    internal LinePreviewPhotos(string directory):base(directory,"line"){}
     // Only reuse an old picture for a new arrival when LINE's process,
     // instance, UIA runtime ID, group type and unique label still agree.
     internal void Reuse(InboxRow row){
@@ -109,34 +189,6 @@ sealed class LinePreviewPhotos {
             }
         }
         return added;
-    }
-    internal void Sync(IEnumerable<SocialItem> items){
-        if(blocked)return;
-        var next=new Dictionary<string,Picture>();
-        foreach(var row in items.Where(i=>i.source=="line"&&i.threadKey!=null).Take(NotificationHistory.Limit)){
-            string id=Key(row);
-            Picture prior;
-            saved.TryGetValue(id,out prior);
-            var pic=new Picture{jpeg=row.avatar,kind=row.avatarKind,element=Digest(row.lineToken)};
-            if(prior!=null&&pic.element==null&&prior.jpeg==pic.jpeg)pic.element=prior.element;
-            if(Valid(pic))next[id]=pic;
-        }
-        if(!Error&&saved.Count==next.Count&&next.All(p=>saved.ContainsKey(p.Key)&&
-           saved[p.Key].jpeg==p.Value.jpeg&&saved[p.Key].kind==p.Value.kind&&saved[p.Key].element==p.Value.element))return;
-        if(next.Count==0){Clear();return;}
-        string tmp=file+".new";
-        try{
-            Directory.CreateDirectory(Path.GetDirectoryName(file));
-            var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer{MaxJsonLength=MaxBytes}.Serialize(next));
-            try{
-                var cipher=ProtectedData.Protect(bytes,purpose,DataProtectionScope.CurrentUser);
-                File.WriteAllBytes(tmp,cipher);
-                if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
-            }finally{Array.Clear(bytes,0,bytes.Length);}
-            saved.Clear();foreach(var pair in next)saved.Add(pair.Key,pair.Value);
-            Error=false;
-        }catch(Exception){Error=true;}
-        finally{try{if(File.Exists(tmp))File.Delete(tmp);}catch(Exception){Error=true;}}
     }
 }
 
@@ -291,7 +343,7 @@ sealed class InstagramPhotos {
         return changed;
     }
     internal bool Resolve(SocialItem item){
-        if(item.source!="instagram"||item.key.StartsWith("inbox-")||item.avatarKind=="igMatched")return false;
+        if(item.source!="instagram"||item.key.StartsWith("inbox-")||item.avatarKind=="igMatched"||item.igPhotoOwner!=null)return false;
         var raw=item.notificationPhoto;
         if(raw==null)return false;
         var pixels=Sample(raw);

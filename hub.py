@@ -10,6 +10,7 @@ from native_history import Mirror
 from native_companion import Companion, AGENTS as NATIVE_AGENTS
 from channels import Channels
 from faces import Faces
+from own_tools import OwnTools
 from settings import DATA, PORT, ROOT, Settings
 import time
 from uuid import uuid4
@@ -51,6 +52,7 @@ class Hub:
         self.folder = folder
         self.settings = Settings(folder)
         self.faces = Faces(folder)
+        self.own = OwnTools(self.settings)
         self.lock = asyncio.Lock()
         self.db = db = sqlite3.connect(folder/"hub.sqlite3")
         db.row_factory = sqlite3.Row

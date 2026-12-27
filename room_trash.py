@@ -55,7 +55,7 @@ def purge_group(db,rid):
     db.execute("DELETE FROM messages WHERE room=?",(rid,))
     db.execute("DELETE FROM visitor_prefs WHERE person IN (SELECT id FROM visitors WHERE room=?)",(rid,))
     for table in ("invite_links","visitors","capability_blocks","codex_prefs","claude_prefs",
-                  "neon_prefs","room_rules","room_trash"):
+                  "neon_prefs","room_roles","room_rules","room_trash"):
         db.execute(f"DELETE FROM {table} WHERE room=?",(rid,))
     if rid=="lounge":
         db.execute("INSERT OR IGNORE INTO changes_applied(name) VALUES('removed-default-lounge')")

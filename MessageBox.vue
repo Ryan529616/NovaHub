@@ -1,4 +1,5 @@
 <script setup>
+import {english,tr} from './language'
 import {ref,computed,watch,nextTick,onMounted,onUnmounted} from 'vue'
 import {Paperclip,SendHorizontal,Smile,AtSign,Check,Users,GraduationCap,MessagesSquare,Split,LoaderCircle} from 'lucide-vue-next'
 import {accept} from './files'
@@ -24,7 +25,7 @@ const choices=computed(()=>{
   const q=fragment.value?.[1].toLowerCase()||''
   const names=available.value.filter(m=>m.name.toLowerCase().startsWith(q))
   if('all'.startsWith(q)&&props.members.length>1&&available.value.length)
-    names.push({id:'all',name:'@all',note:'提及全體'})
+    names.push({id:'all',name:'@all',note:tr('提及全體','Mention everyone')})
   return names
 })
 function resize(){
@@ -93,33 +94,33 @@ onUnmounted(()=>{document.removeEventListener('pointerdown',outside);window.remo
   <FileTray v-if="!textOnly" :items="files" @remove="emit('remove',$event)" :notice="notice"/>
   <div class="write-row">
     <input v-if="!textOnly" hidden type="file" ref="picker" multiple :accept="accept" @change="emit('pick',$event)">
-    <button v-if="!textOnly" class="tool" :disabled="busy" title="加入附件或貼上圖片" @click="picker.click()"><Paperclip/></button>
+    <button v-if="!textOnly" class="tool" :disabled="busy" :title="tr('加入附件或貼上圖片','Attach files or paste images')" @click="picker.click()"><Paperclip/></button>
     <VoiceInput v-if="!textOnly" :audio="voice" :busy="busy" :room="context" @file="f=>emit('voice',f)" @text="t=>insert(t)"/>
     <slot name="tools"/>
     <div class="field" :class="{separate:mode==='blind'}">
       <textarea rows="1" ref="input" v-model="draft" :placeholder="placeholder" :aria-label="label" :maxlength="limit"
         @keydown="keys" @input="changed" @compositionend="changed" @click="panel=''" @keyup.left="panel=''" @keyup.right="panel=''"/>
-      <button class="tool" v-if="members.length" :disabled="!available.length" title="提及成員"
+      <button class="tool" v-if="members.length" :disabled="!available.length" :title="tr('提及成員','Mention')"
         :aria-expanded="panel==='mentions'" @mousedown.prevent @click="toggle('mentions')"><AtSign/></button>
-      <button class="tool" title="表情符號" :aria-expanded="panel==='emoji'" @mousedown.prevent @click="toggle('emoji')"><Smile/></button>
+      <button class="tool" :title="tr('表情符號','Emoji')" :aria-expanded="panel==='emoji'" @mousedown.prevent @click="toggle('emoji')"><Smile/></button>
     </div>
-    <button v-if="mode&&members.length>1" class="tool" title="選擇回答方式" :aria-expanded="panel==='mode'"
+    <button v-if="mode&&members.length>1" class="tool" :title="tr('選擇回答方式','Reply mode')" :aria-expanded="panel==='mode'"
             :class="{selected:mode==='blind'}" @click="toggle('mode')"><Split v-if="mode==='blind'"/><MessagesSquare v-else/></button>
-    <button class="submit" :disabled="disabled||busy" :title="'送出'+label" @click="submit"><LoaderCircle v-if="busy" class="spinner"/><SendHorizontal v-else/></button>
+    <button class="submit" :disabled="disabled||busy" :title="english?'Send':'送出'+label" @click="submit"><LoaderCircle v-if="busy" class="spinner"/><SendHorizontal v-else/></button>
   </div>
-  <div v-if="panel==='mentions'&&choices.length" class="popover people" aria-label="提及成員">
+  <div v-if="panel==='mentions'&&choices.length" class="popover people" :aria-label="tr('提及成員','Mention')">
     <button v-for="(m,i) in choices" :key="m.id" :class="{selected:active===i}" @mouseenter="active=i" @mousedown.prevent @click="mention(m)">
       <Users v-if="m.id==='all'"/><GraduationCap v-else-if="m.id==='codex'"/><Face v-else :who="m.id"/>
       {{m.name}}<small v-if="m.note">{{m.note}}</small>
     </button>
   </div>
-  <div v-else-if="panel==='emoji'" class="popover emoji" aria-label="表情符號">
-    <button v-for="emoji in emojis" :key="emoji" :title="'插入 '+emoji" @mousedown.prevent @click="insert(emoji)">{{emoji}}</button>
+  <div v-else-if="panel==='emoji'" class="popover emoji" :aria-label="tr('表情符號','Emoji')">
+    <button v-for="emoji in emojis" :key="emoji" :title="tr('插入 ','Insert ')+emoji" @mousedown.prevent @click="insert(emoji)">{{emoji}}</button>
   </div>
   <div v-else-if="panel==='mode'" class="popover responses">
     <button v-for="m in ['group','blind']" :key="m" :class="{selected:mode===m}" @click="emit('mode',m);panel=''">
       <MessagesSquare v-if="m==='group'"/><Split v-else/>
-      <span>{{m==='group'?'群聊':'獨立回答'}}<small>{{m==='group'?'只傳給 @ 到的 Agent':'分開問，由你揭曉'}}</small></span>
+      <span>{{m==='group'?tr('群聊','Group'):tr('獨立回答','Independent')}}<small>{{m==='group'?tr('只傳給 @ 到的 Agent','Ask the agents you mention'):tr('分開問，由你揭曉','Reveal separate answers together')}}</small></span>
       <Check v-if="mode===m"/>
     </button>
   </div>

@@ -1,55 +1,139 @@
 <script setup>
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
-import {CheckCheck,ChevronLeft,ChevronRight,Instagram,MessageCircle,AtSign,MessagesSquare,Settings2,X,EyeOff,Undo2,Eye,Check} from 'lucide-vue-next'
+import {english,tr,setEnglish} from './language'
+import SocialAssist from './SocialAssist.vue'
+import {dueReminders,socialGroups,localDateInput,brief} from './socialWorkspace'
+import {Pin,PinOff,BellOff,BellRing,AlarmClock,Ellipsis,Sparkles,CornerUpLeft,ShieldCheck,Languages} from 'lucide-vue-next'
+import {CheckCheck,ChevronDown,ChevronLeft,ChevronRight,Instagram,MessageCircle,AtSign,MessagesSquare,Settings2,X,EyeOff,Undo2,Eye,Check,Search,ArrowUpRight,ListChecks,Inbox} from 'lucide-vue-next'
+import {inboxId} from './socialDisplay'
 import SocialAvatar from './SocialAvatar.vue'
 import SocialText from './SocialText.vue'
-import {notices} from './setup'
+import {notices,enNotices} from './setup'
 import {socialTimeline,recentSenders,conversationId,socialTimeHint,linePreviewNote,instagramCount,visibleUpdates,notificationText} from './socialDisplay'
+const socialNotice=computed(()=>(english.value?enNotices:notices).social)
 const host=window.chrome?.webview
 const apps={
   instagram:{name:'Instagram',icon:Instagram},line:{name:'LINE',icon:MessageCircle},
   messenger:{name:'Messenger',icon:MessagesSquare},threads:{name:'Threads',icon:AtSign}
 }
-const states={starting:'正在連接 Windows 通知中心…',denied:'Windows 還沒允許 Agent Hub 讀取通知。',
-  limited:'目前無法核對瀏覽器的通知來源，僅顯示可辨識的應用程式。',error:'暫時讀不到通知，稍後會自動重試。',paused:'所有來源已暫停。'}
+const states=computed(()=>english.value?{starting:'Connecting to Windows notifications…',denied:'Notification access is off.',limited:'Not all sources could be identified.',error:'Notifications temporarily unavailable.',paused:'All sources are paused.'}:{starting:'正在連接 Windows 通知中心…',denied:'Windows 還沒允許 Agent Hub 讀取通知。',
+  limited:'目前無法核對瀏覽器的通知來源，僅顯示可辨識的應用程式。',error:'暫時讀不到通知，稍後會自動重試。',paused:'所有來源已暫停。'})
 const packet=ref(null),panel=ref(null),dock=ref(null),settings=ref(false),selected=ref(''),alert=ref(null)
-const ignoredView=ref(false)
 const rows=computed(()=>(packet.value?.items||[]).filter(x=>!x.ignored))
 const ignored=computed(()=>(packet.value?.items||[]).filter(x=>x.ignored))
 const now=ref(new Date())
 const ordered=computed(()=>socialTimeline(rows.value,now.value))
 const thread=ref('')
 const recent=computed(()=>recentSenders(ordered.value,now.value))
-const reasons={manual:'手動忽略',official:'官方帳號',merchant:'商家',promotion:'宣傳通知'}
-const actionTitle=item=>(item.ignored?'保留':item.explicitKeep?'恢復自動判斷':'忽略')+
+const reasons=computed(()=>english.value?{manual:'Ignored',official:'Official',merchant:'Business',promotion:'Promotion'}:{manual:'手動忽略',official:'官方帳號',merchant:'商家',promotion:'宣傳通知'})
+const actionTitle=item=>english.value?(item.ignored?'Keep':item.explicitKeep?'Restore automatic filtering':'Ignore'):(item.ignored?'保留':item.explicitKeep?'恢復自動判斷':'忽略')+
   (item.forThread?'這個對話':'這一則通知')
 function setRule(item){
   command('rule:'+(item.ignored?'keep':item.explicitKeep?'auto':'ignore')+':'+item.key)
 }
-const props=defineProps({collapsed:Boolean,tasks:Number,api:Function})
-const emit=defineEmits(['toggle','summary','tasks','feedback'])
+const props=defineProps({collapsed:Boolean,tasks:Number,api:Function,active:Boolean,destinations:{type:Array,default:()=>[]}})
+const emit=defineEmits(['toggle','summary','tasks','feedback','show','close','due','prepare'])
 const counts=computed(()=>Object.fromEntries(Object.keys(apps).map(id=>[id,rows.value.filter(x=>x.source===id&&x.unread).length])))
 function last(id){
   const at=packet.value.lastReceived?.[id]
-  return at?'最後收件 '+when(at):'尚未收件'
+  return at?tr('最後收件 ','Last received ')+stamp(at):tr('尚未收件','No receipts yet')
 }
-const recentPictures=computed(()=>{
-  const seen=new Set(),pictures=[]
-  for(const {item} of ordered.value){
-    if(!item.avatar||seen.has(item.avatar)||item.avatarKind==='igLogo')continue
-    seen.add(item.avatar)
-    pictures.push(item)
-    if(pictures.length===3)break
-  }
-  return pictures
-})
 const unread=computed(()=>rows.value.filter(x=>x.unread).length)
-const current=computed(()=>rows.value.filter(x=>thread.value?conversationId(x)===thread.value:!selected.value||x.source===selected.value))
-const threadHead=computed(()=>thread.value?ordered.value.find(r=>conversationId(r.item)===thread.value)?.item:null)
-const lineKey=computed(()=>!settings.value&&threadHead.value?.direct&&threadHead.value.source==='line'?threadHead.value.key:'')
+const tab=ref('all'),query=ref(''),editIdentity=ref(false),searchBox=ref(null),scrollList=ref(null)
+const ignoredView=computed(()=>tab.value==='ignored')
+const selectedRows=computed(()=>rows.value.filter(x=>!selected.value||x.source===selected.value))
+const current=computed(()=>rows.value.filter(x=>inboxId(x)===thread.value))
+const threadRows=computed(()=>socialTimeline(current.value,now.value))
+const threadHead=computed(()=>threadRows.value[0]?.item)
+const unreadCount=computed(()=>selectedRows.value.filter(x=>x.unread).length)
+const groups=computed(()=>socialGroups(ignoredView.value?socialTimeline(ignored.value,now.value):ordered.value,{
+  source:selected.value,tab:tab.value,query:query.value,now:now.value
+}))
+const laterCount=computed(()=>new Set(selectedRows.value.filter(i=>i.remindAt>0).map(inboxId)).size)
+const due=computed(()=>dueReminders(ordered.value,now.value.getTime()))
+const remindCard=ref(false),reminderTime=ref(''),reminderError=ref(''),extra=ref(false),dueToast=ref(false)
+const assist=ref(''),proposed=ref(''),destination=ref(''),transferError=ref('')
+const transferTarget=computed(()=>props.destinations.find(t=>t.room===destination.value))
+const assistItems=computed(()=>{
+  if(assist.value==='thread')return threadRows.value.map(r=>r.item)
+  const ids=new Set(groups.value.map(g=>g.id))
+  return ordered.value.map(r=>r.item).filter(x=>ids.has(inboxId(x))&&(tab.value!=='unread'||x.unread))
+})
+function endAssist(){assist.value='';proposed.value='';destination.value='';transferError.value=''}
+function startAssist(scope){clearPeek();extra.value=remindCard.value=editIdentity.value=false;endAssist();assist.value=scope}
+function confirmDraft(text){proposed.value=text;destination.value='';transferError.value=''}
+function placeDraft(){
+  const t=transferTarget.value
+  if(t&&proposed.value)emit('prepare',{id:t.room,agent:t.agent,text:proposed.value})
+}
+function refreshClock(){now.value=new Date()}
+let ticker,toastTimer
+const announced=new Set()
+function announceDue(){
+  if(document.hidden||!document.hasFocus()||!agreed.value)return
+  const fresh=due.value.filter(i=>!announced.has(i.source+'/'+i.remindAt+'/'+inboxId(i)))
+  if(!fresh.length)return
+  for(const i of fresh)announced.add(i.source+'/'+i.remindAt+'/'+inboxId(i))
+  if(!props.active){
+    dueToast.value=true
+    clearTimeout(toastTimer)
+    toastTimer=setTimeout(()=>{dueToast.value=false},12000)
+  }
+}
+watch(due,list=>{
+  emit('due',list.length)
+  if(!list.length)dueToast.value=false
+  announceDue()
+})
+function setTab(value){
+  endAssist();settings.value=false;thread.value='';clearPeek()
+  tab.value=value
+}
+function changeSource(){
+  setTab(tab.value)
+}
+function openReminders(){
+  open('', '',true);tab.value='later';dueToast.value=false
+}
+function editReminder(){
+  extra.value=editIdentity.value=false
+  reminderError.value=''
+  reminderTime.value=localDateInput(new Date(threadHead.value.remindAt>Date.now()?threadHead.value.remindAt:Date.now()+3600000))
+  remindCard.value=!remindCard.value
+}
+function remind(at){
+  if(!threadHead.value)return
+  if(at!==0&&(!Number.isSafeInteger(at)||at<=Date.now())){
+    reminderError.value=tr('請選未來的時間。','Choose a future time.');return
+  }
+  command('remind:'+threadHead.value.key+':'+at)
+  remindCard.value=false;reminderError.value=''
+}
+const labels=computed(()=>({all:tr('全部','All'),unread:tr('未讀','Unread'),later:tr('稍後','Later'),ignored:tr('已忽略','Ignored')}))
+const readLabel=computed(()=>selected.value?tr('將 '+apps[selected.value].name+' 全部標為已讀','Mark all '+apps[selected.value].name+' as read'):tr('全部標為已讀','Mark all as read'))
+const localizedStamp=value=>english.value?value.replace('昨天','Yesterday').replace('今天','Today').replace('時間不詳','Unknown').replace('匯入','Imported').replace('約 ','~'):value
+const stamp=ts=>new Date(ts).toLocaleString(english.value?'en-GB':'zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+const localHeading=row=>english.value?(row.day?new Date(row.day).toLocaleDateString('en-GB',{weekday:'short',month:'short',day:'numeric'}):'No date'):row.heading
+const summary=item=>item.lineBody||item.messengerBody||item.igBody||brief(item,english.value)||tr('未提供內文','No preview')
+const hintFor=item=>english.value?(item.estimated?'Approximate · ':'')+(item.sourceAt||item.at?stamp(item.sourceAt||item.at):'Unknown'):socialTimeHint(item)
+watch([selected,tab,query],()=>{if(scrollList.value)scrollList.value.scrollTop=0;reportImages()})
+watch(query,()=>{if(assist.value==='list')endAssist()})
+watch(()=>!proposed.value?null:assistItems.value.map(i=>[i.key,i.title,summary(i)]), (items,before)=>{
+  if(proposed.value&&before&&JSON.stringify(items)!==JSON.stringify(before)){proposed.value='';destination.value=''}
+})
+watch(()=>props.active,on=>{
+  if(!on){endAssist();clearPeek();extra.value=remindCard.value=editIdentity.value=false;settings.value=false}
+  else {hide();dueToast.value=false;refreshClock()}
+  reportImages()
+})
+watch(()=>[packet.value?.agreed,packet.value?.off?.join(','),packet.value?.sources?.instagram==='account'],(v,p)=>{
+  if(p&&p.some((x,i)=>x!==v[i])){endAssist();thread.value='';query.value='';clearPeek()}
+})
+const lineKey=computed(()=>props.active&&!assist.value&&!settings.value&&threadHead.value?.direct&&threadHead.value.source==='line'?threadHead.value.key:'')
 const autoIG=computed(()=>packet.value.instagramSync)
 const igStatus=computed(()=>{
   const s=autoIG.value
+  if(english.value)return !s?.enabled?'Paused':packet.value.historyError?'Storage error':s.atCapacity?'At capacity':packet.value.sources?.instagram!=='ready'?'Waiting for the Instagram inbox':s.watching?s.watching+' chats verified · '+s.retained+' previews':'Waiting for verified chats'
   if(!s?.enabled)return '已暫停，仍保留既有紀錄和一般通知。'
   if(packet.value.historyError)return '本機加密紀錄無法讀寫，已暫停同步。'
   if(s.atCapacity)return '通知紀錄已滿，已停止補入舊訊息。'
@@ -60,6 +144,7 @@ const igStatus=computed(()=>{
 const autoLine=computed(()=>packet.value.lineSync)
 const lineStatus=computed(()=>{
   const s=autoLine.value
+  if(english.value)return !s?.enabled?'Paused':s.state==='login'?'Not paired. Notification previews only.':s.state==='storage'?'Storage error':s.state==='helper-changed'?'Reinstall Agent Hub to restore LINE sync. Previews only.':s.pending?'Checking messages…':'Message sync enabled'
   if(!s?.enabled)return '已暫停逐則同步，仍會收到 LINE 通知。'
   if(s.state==='storage')return '加密紀錄無法讀寫，已暫停同步。'
   if(s.state==='login')return '還沒和 LINE 配對，目前只有 LINE 的通知預覽。'
@@ -77,18 +162,18 @@ function clearPeek(){
 }
 watch(lineKey,clearPeek)
 function recentLine(event){
-  if(!event.isTrusted||!lineKey.value||!panel.value?.open||document.hidden||!document.hasFocus())return
+  if(!event.isTrusted||!lineKey.value||!props.active||document.hidden||!document.hasFocus())return
   clearPeek()
   const key=lineKey.value,request=crypto.randomUUID().replaceAll('-','').slice(0,16)
   peek.value={key,request,pending:true}
   command('line-recent:'+request+':'+key)
   peekTimeout=setTimeout(()=>{
     if(peek.value?.request!==request)return
-    clearPeek();peek.value={error:'連線逾時，未更新來訊。'}
+    clearPeek();peek.value={error:tr('連線逾時，未更新來訊。','Connection timed out. No new messages were loaded.')}
   },40000)
 }
 function receivedLine(data){
-  if(!peek.value?.pending||data.request!==peek.value.request||data.key!==lineKey.value||!panel.value?.open||
+  if(!peek.value?.pending||data.request!==peek.value.request||data.key!==lineKey.value||!props.active||
      document.hidden||!document.hasFocus())return
   clearTimeout(peekTimeout)
   if(data.state==='ok'&&Array.isArray(data.messages)&&data.messages.length<=5&&data.messages.every(
@@ -96,7 +181,8 @@ function receivedLine(data){
     peek.value={messages:data.messages,partial:data.partial}
   }else{
     const reasons={'no-match':'這一頁沒有符合通知時間與內容的來訊，未顯示對話。',identity:'無法唯一確認 LINE 聯絡人或通知。',login:'LINE 需要重新配對。',changed:'對話狀態已改變，請重新查看。',busy:'正在處理上一筆查詢，請稍後再試。'}
-    peek.value={error:reasons[data.state]||'目前無法讀取近期來訊。'}
+    const en={'no-match':'No matching message on this page.',identity:'Could not verify the LINE contact or notification.',login:'Pair LINE again.',changed:'Conversation changed. Check again.',busy:'Still checking. Please try again shortly.'}
+    peek.value={error:tr(reasons[data.state]||'目前無法讀取近期來訊。',en[data.state]||'Recent messages are unavailable.')}
   }
 }
 const nickname=ref(''),asGroup=ref(false)
@@ -105,11 +191,8 @@ function saveIdentity(){
   const item=threadHead.value
   if(item?.igLabel&&edited.value)command('ig:'+(asGroup.value?'1':'0')+':'+item.key+':'+nickname.value.trim())
 }
-const filtered=computed(()=>ignored.value.filter(x=>!selected.value||x.source===selected.value))
-const visible=computed(()=>ignoredView.value?filtered.value:current.value)
-const allRows=computed(()=>!thread.value&&!selected.value&&!ignoredView.value?ordered.value:socialTimeline(visible.value,now.value))
 const expanded=ref(new Set())
-const timeline=computed(()=>visibleUpdates(allRows.value,expanded.value))
+const timeline=computed(()=>visibleUpdates(threadRows.value,expanded.value))
 function toggleUpdates(id){
   if(expanded.value.has(id))expanded.value.delete(id)
   else expanded.value.add(id)
@@ -118,7 +201,16 @@ function toggleUpdates(id){
 const off=k=>packet.value?.off.includes(k)
 const statusText={ready:'收件列表已連線',account:'IG 收件帳號尚未核對成功',signingIn:'登入視窗開著，完成後會自動連線',starting:'連線中',paused:'已暫停',closed:'請先啟動 LINE',
   empty:'暫時無法辨識收件列表',search:'LINE 搜尋中，已暫停',prompt:'需要在原平台確認',login:'需要登入',route:'非收件列表，已停止',error:'連線失敗'}
+function toggleSource(id,event){
+  if(!off(id)&&!window.confirm(tr('關閉將清除這個平台的 Hub 通知、提醒和快取。確定關閉？','Turn off this source and clear its Hub previews, reminders and cache?'))){event.target.checked=true;return}
+  command('toggle:'+id)
+}
+function disconnectSource(id){
+  if(!window.confirm(tr('解除連接會清除這個平台的 Hub 紀錄。確認繼續？','Disconnect this source and clear its saved Hub history?')))return
+  command('logout:'+id)
+}
 function status(id){
+  if(english.value)return off(id)?'Off':({ready:'Connected',login:'Sign in required',starting:'Connecting',signingIn:'Sign-in window open',prompt:'Action required in the app',account:'Account mismatch',closed:'Open LINE',paused:'Paused',empty:'Inbox not detected',search:'LINE search active',route:'Inbox not open',error:'Connection failed'})[packet.value.sources?.[id]]||'Waiting for notifications'
   if(off(id))return '已暫停'
   if(packet.value.sources?.[id])return statusText[packet.value.sources[id]]||'檢查中'
   return rows.value.some(x=>x.source===id)?'已收到 Windows 通知':'等待可辨識的 Windows 通知'
@@ -132,21 +224,24 @@ async function agree(){
   try{await props.api('setup',{op:'settings',agree:'social'});command('consent');settings.value=true}
   catch(e){refusal.value=e.message}finally{deciding.value=false}
 }
-const signed=id=>!!packet.value?.login?.[id]
+// A cancelled WebView sign-in also creates a browser folder. Only a
+// verified inbox may hide the retry button. Disconnect is always explicit.
+const hasProfile=id=>!!packet.value?.login?.[id]
+const signed=id=>id==='line'?hasProfile(id):packet.value?.sources?.[id]==='ready'
 const signing=id=>packet.value?.signing===(id==='line'?'line':'site')
-// A row leads to the real conversation. An older desktop program cannot do that yet and keeps the Hub view.
+// Opening the list or preview is local. Only explicit platform actions leave it.
 const opens=computed(()=>!!packet.value?.opens),opened=ref('')
 function visit(item){
   opened.value=''
   if(opens.value){hide();command('open:'+item.key)}
-  else if(!panel.value?.open)open(item.source,conversationId(item))
+  else if(!props.active)open(item.source,conversationId(item))
   else if(item.unread)command('read:'+item.key)
 }
 function arrived({source,result}){
   if(!Object.hasOwn(apps,source)||result==='opened')return
   const name=apps[source].name
-  const text=result==='failed'?'打不開 '+name+'。':source==='line'?'找不到唯一符合的聊天室，已切到 LINE。':'找不到這個對話的網址，已改開 '+name+' 收件匣。'
-  if(panel.value?.open)opened.value=text
+  const text=english.value?(result==='failed'?'Could not open '+name:'Opened '+name+' instead of an exact thread.'):result==='failed'?'打不開 '+name+'。':source==='line'?'找不到唯一符合的聊天室，已切到 LINE。':'找不到這個對話的網址，已改開 '+name+' 收件匣。'
+  if(props.active)opened.value=text
   else emit('feedback',text)
 }
 const label=item=>apps[item.source].name.toLowerCase()===item.title.toLowerCase()?apps[item.source].name:apps[item.source].name+' · '+item.title
@@ -172,37 +267,76 @@ function reportImages(){
     if(info!==lastReport){lastReport=info;command('images:'+info)}
   })
 }
-const when=ts=>new Date(ts).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 let timer,pendingKey=''
 function hide(){clearTimeout(timer);alert.value=null}
 function surface(nativeForeground=false){
-  if(!pendingKey||document.hidden||(!nativeForeground&&!document.hasFocus())||panel.value?.open)return
-  const item=rows.value.find(x=>x.key===pendingKey&&x.unread&&!x.imported&&!x.listOnly)
+  if(!pendingKey||document.hidden||(!nativeForeground&&!document.hasFocus())||props.active)return
+  const item=rows.value.find(x=>x.key===pendingKey&&x.unread&&!x.muted&&!x.imported&&!x.listOnly)
   pendingKey=''
   if(!item)return
   hide();alert.value=item;timer=setTimeout(hide,6500)
 }
 function blur(){hide();clearPeek()}
-function visibleAgain(){if(document.hidden)blur();else surface()}
-function open(source='',id=''){
+function visibleAgain(){if(document.hidden)blur();else {refreshClock();surface();announceDue()}}
+function preview(item){
+  if(!item||item.ignored)return
+  endAssist();clearPeek();settings.value=false;opened.value=''
+  extra.value=editIdentity.value=remindCard.value=false
+  thread.value=inboxId(item)
   expanded.value.clear()
-  if(!panel.value)return
-  clearPeek()
-  pendingKey=''
-  now.value=new Date()
-  thread.value=id
   nickname.value=threadHead.value?.igName||''
   asGroup.value=!!threadHead.value?.igGroup
-  hide();opened.value='';selected.value=source;settings.value=false;ignoredView.value=false
-  if(!panel.value.open)panel.value.showModal()
+  nextTick(()=>panel.value?.querySelector('.reader-heading')?.focus({preventScroll:true}))
   reportImages()
 }
-defineExpose({open})
-function markVisible(){
-  if(thread.value){
-    const item=threadHead.value
-    if(item)command('read-thread:'+item.key)
-  }else command(selected.value?'read-source:'+selected.value:'read')
+function back(){
+  const id=thread.value
+  clearPeek();endAssist();thread.value='';opened.value='';settings.value=false
+  extra.value=editIdentity.value=remindCard.value=false
+  nextTick(()=>{
+    const i=groups.value.findIndex(g=>g.id===id)
+    const target=scrollList.value?.querySelectorAll('.conversation-row')[i]||searchBox.value
+    target?.focus({preventScroll:true})
+  })
+  reportImages()
+}
+watch(threadHead,item=>{if(thread.value&&!item)back()})
+function open(source='',id='',reset=false){
+  if(!packet.value)return
+  emit('show')
+  pendingKey='';hide();refreshClock()
+  if(source||id||reset){
+    setTab('all');query.value='';selected.value=id?'':source
+    if(id)preview(ordered.value.find(r=>inboxId(r.item)===id)?.item)
+  }
+  reportImages()
+}
+function search(){
+  if(!agreed.value)return
+  back();nextTick(()=>searchBox.value?.focus())
+}
+function escape(){
+  if(proposed.value){proposed.value='';return}
+  if(assist.value){endAssist();return}
+  if(extra.value||editIdentity.value||remindCard.value){extra.value=editIdentity.value=remindCard.value=false;return}
+  if(settings.value){settings.value=false;return}
+  if(thread.value){back();return}
+  if(query.value){query.value='';return}
+  emit('close')
+}
+function showSettings(){
+  endAssist();clearPeek();settings.value=true;opened.value='';extra.value=remindCard.value=editIdentity.value=false
+}
+defineExpose({open,escape,search,problem:text=>{transferError.value=text}})
+function markThread(){
+  const item=threadHead.value
+  if(!item)return
+  const latest=current.value.reduce((a,b)=>a.at>=b.at?a:b)
+  command((conversationId(item)?'read-thread:':'read:')+latest.key)
+}
+function markList(){
+  if(query.value.trim()||!['all','unread'].includes(tab.value))return
+  command(selected.value?'read-source:'+selected.value:'read')
 }
 function receive({data}){
   if(data?.type==='hub-line-recent'){receivedLine(data);return}
@@ -216,18 +350,18 @@ function receive({data}){
   reportImages()
   nextTick(()=>command('displayed:'+data.items.length))
   if(alert.value){
-    const live=rows.value.find(x=>x.key===alert.value.key&&x.unread&&!x.ignored)
+    const live=rows.value.find(x=>x.key===alert.value.key&&x.unread&&!x.muted&&!x.ignored)
     if(live)alert.value=live
     else hide()
   }
   if(pendingKey&&!rows.value.some(x=>x.key===pendingKey&&x.unread))pendingKey=''
-  if(panel.value?.open||(!data.arrival&&!data.pop))return
+  if(props.active||(!data.arrival&&!data.pop))return
   // New hosts identify the new item. An older WebView packet can be matched
   // against its preceding snapshot, never against arbitrary old unread rows.
   const known=new Set(previous?.items.map(x=>x.key))
-  const next=rows.value.find(x=>x.unread&&!x.imported&&!x.listOnly&&
+  const next=rows.value.find(x=>x.unread&&!x.muted&&!x.imported&&!x.listOnly&&
     (data.arrival?x.key===data.arrival:previous&&!known.has(x.key)))
-  if(!next||previous?.items.some(x=>x.key===next.key&&x.unread&&!x.ignored))return
+  if(!next||previous?.items.some(x=>x.key===next.key&&x.unread&&!x.muted&&!x.ignored))return
   pendingKey=next.key
   if(data.pop)surface(true)
 }
@@ -237,9 +371,11 @@ onMounted(()=>{
   window.addEventListener('blur',blur)
   window.addEventListener('focus',visibleAgain)
   document.addEventListener('visibilitychange',visibleAgain)
+  ticker=setInterval(refreshClock,15000)
   command('hello')
 })
 onUnmounted(()=>{
+  clearInterval(ticker);clearTimeout(toastTimer)
   blur();host?.removeEventListener?.('message',receive)
   window.removeEventListener('blur',blur);window.removeEventListener('focus',visibleAgain)
   document.removeEventListener('visibilitychange',visibleAgain)
@@ -249,36 +385,36 @@ onUnmounted(()=>{
   <section v-if="packet" ref="dock" data-section="social" class="social-dock">
     <div class="label">
       <button class="fold" :aria-expanded="!collapsed" aria-controls="recent-senders" @click="$emit('toggle')">
-        <ChevronRight/><span class="crop">最近來訊</span>
+        <ChevronRight/><span class="crop">{{tr('最近來訊','Recent messages')}}</span>
       </button>
-      <button v-if="agreed" class="social-open" @click="open()" :title="'全部通知 · '+unread+' 則未讀'">
-        全部通知
+      <button v-if="agreed" class="social-open" @click="open()" :title="tr('社群收件匣 · '+unread+' 則未讀','Social inbox · '+unread+' unread')">
+        {{tr('收件匣','Inbox')}}
       </button>
     </div>
-    <button v-if="!agreed" v-show="!collapsed" id="recent-senders" class="social-offer" @click="open()">收 LINE、IG、Messenger、Threads 的來訊</button>
+    <button v-if="!agreed" v-show="!collapsed" id="recent-senders" class="social-offer" @click="open()">{{tr('收 LINE、IG、Messenger、Threads 的來訊','Connect LINE, Instagram, Messenger and Threads')}}</button>
     <div v-else v-show="!collapsed" id="recent-senders">
-      <p v-if="!recent.length" class="recent-empty">尚無個人來訊</p>
+      <p v-if="!recent.length" class="recent-empty">{{tr('尚無個人來訊','No direct messages yet')}}</p>
       <div v-for="r in recent" :key="r.id" class="social-person">
       <button class="social-chat" :class="{unread:r.unread}"
         :aria-label="apps[r.item.source].name+'，'+r.item.title+(r.item.igPending?'，待確認':'')+'，'+r.unread+' 則未讀'"
-        :title="label(r.item)+' · '+r.stamp+(linePreviewNote(r.item)?'\n'+linePreviewNote(r.item):'')+(instagramCount(r.item)?'\nHub 累計 '+r.unread+' 筆未讀通知':'')+(notificationText(r.item)?'\n'+notificationText(r.item):'')+(r.unreadItem?'\n另有未讀 · '+(notificationText(r.unreadItem)||'通知'):'')" @click="visit(r.item)">
+        :title="label(r.item)+' · '+r.stamp+(linePreviewNote(r.item)?'\n'+linePreviewNote(r.item):'')+(instagramCount(r.item)?'\nHub 累計 '+r.unread+' 筆未讀通知':'')+(brief(r.item,english)?'\n'+brief(r.item,english):'')+(r.unreadItem?'\n另有未讀 · '+(notificationText(r.unreadItem)||'通知'):'')" @click="open(r.item.source,r.id)">
         <SocialAvatar :item="r.item" :app="apps[r.item.source]" @settled="reportImages"/>
         <span class="social-lines">
-          <span><strong class="crop"><SocialText :text="r.item.title"/></strong><time :title="socialTimeHint(r.item)">{{r.stamp}}</time></span>
-          <span><small class="crop"><span v-if="r.item.igPending" class="ig-pending">待確認 · </span><SocialText :text="notificationText(r.item)||apps[r.item.source].name"/></small><b v-if="r.unread&&!r.unreadItem" :title="'Hub 累計 '+r.unread+' 筆未讀通知'">{{r.unread>99?'99+':r.unread}}</b></span>
-          <span v-if="r.item.nativeCount>1&&linePreviewNote(r.item)" class="line-batch">{{linePreviewNote(r.item)}}</span>
+          <span><strong class="crop"><SocialText :text="r.item.title"/></strong><time :title="hintFor(r.item)">{{localizedStamp(r.stamp)}}</time></span>
+          <span><small class="crop"><span v-if="r.item.igPending" class="ig-pending">待確認 · </span><SocialText :text="brief(r.item,english)||apps[r.item.source].name"/></small><b v-if="r.unread&&!r.unreadItem" :title="'Hub 累計 '+r.unread+' 筆未讀通知'">{{r.unread>99?'99+':r.unread}}</b></span>
+          <span v-if="r.item.nativeCount>1&&linePreviewNote(r.item)" class="line-batch">{{tr(linePreviewNote(r.item),'LINE preview · '+r.item.nativeCount+' unread on receipt')}}</span>
           <span v-if="r.unreadItem" class="older-unread" :title="socialTimeHint(r.unreadItem)">
-            <small class="crop">未讀 · <SocialText :text="notificationText(r.unreadItem)||apps[r.item.source].name"/></small><b>{{r.unread>99?'99+':r.unread}}</b>
+            <small class="crop">{{tr('未讀 · ','Unread · ')}}<SocialText :text="notificationText(r.unreadItem)||apps[r.item.source].name"/></small><b>{{r.unread>99?'99+':r.unread}}</b>
           </span>
         </span>
       </button>
-      <button v-if="opens" class="social-peek" title="只在 Hub 查看，不送已讀" :aria-label="'只在 Hub 查看 '+r.item.title" @click="open(r.item.source,r.id)"><Eye/></button>
+      <button v-if="opens" class="social-peek" :title="tr('開啟原平台，對方可能看到已讀','Open in app. May mark as read.')" :aria-label="tr('開啟原平台 ','Open in app ')+r.item.title" @click="visit(r.item)"><ArrowUpRight/></button>
       </div>
     </div>
   </section>
   <Teleport to="body" v-if="packet">
     <div v-if="alert" class="social-pop" role="status">
-      <button class="social-jump" @click="opens?visit(alert):open(alert.source)">
+      <button class="social-jump" @click="open(alert.source,inboxId(alert))">
         <SocialAvatar :item="alert" :app="apps[alert.source]"/>
         <span class="social-copy"><strong><SocialText :text="label(alert)"/></strong><span><SocialText :text="notificationText(alert)||''"/></span>
           <small v-if="alert.nativeCount>1&&linePreviewNote(alert)">{{linePreviewNote(alert)}}</small>
@@ -286,177 +422,405 @@ onUnmounted(()=>{
       </button>
       <button class="icon" aria-label="關閉提示" @click="hide"><X/></button>
     </div>
-    <dialog ref="panel" class="social-panel" aria-labelledby="social-title" @keydown.stop @close="clearPeek();reportImages()" @click.self="panel.close()">
-      <section>
-        <div class="social-top">
-          <button v-if="agreed&&settings" class="icon" aria-label="返回通知" @click="settings=false;reportImages()"><ChevronLeft/></button>
-          <button v-else-if="thread" class="icon" aria-label="返回全部通知" @click="open()"><ChevronLeft/></button>
-          <span v-if="!settings&&!thread&&!selected&&!ignoredView&&recentPictures.length" class="recent-pictures" aria-hidden="true">
-            <SocialAvatar v-for="(item,i) in recentPictures" :key="item.key" :item="item" :app="apps[item.source]"
-              :style="{zIndex:3-i}" @settled="reportImages"/>
-          </span>
-          <h2 id="social-title" class="crop"><SocialText :text="!agreed?'社群收件匣':settings?'通知來源':threadHead?.title||'通知'"/></h2>
-          <button v-if="agreed&&!settings&&!ignoredView" class="social-read" :disabled="!current.some(x=>x.unread)"
-            @click="markVisible"><CheckCheck/>{{thread?'此對話已讀':selected?'此平台已讀':'全部標為已讀'}}</button>
-          <button v-if="agreed&&!settings" class="icon" aria-label="通知來源" title="通知來源" @click="settings=true"><Settings2/></button>
-          <button class="icon" aria-label="關閉社群通知" @click="panel.close()"><X/></button>
+    <div v-if="dueToast&&!active&&due.length" class="due-toast" role="status">
+      <button @click="openReminders"><AlarmClock/>{{tr('有 '+due.length+' 段對話待回顧',due.length+' reminders due')}}<ChevronRight/></button>
+      <button class="icon" :aria-label="tr('關閉提醒','Dismiss')" @click="dueToast=false"><X/></button>
+    </div>
+  </Teleport>
+  <Teleport v-if="packet" to="#owner-social">
+    <section ref="panel" class="mail-desk" :class="{'has-reader':!!threadHead||!!assist}" :aria-label="tr('社群收件匣','Social inbox')">
+      <div v-if="!agreed||settings" class="desk-settings">
+        <div class="desk-head">
+          <button class="icon" :aria-label="tr('返回','Back')" @click="agreed?settings=false:emit('close')"><ChevronLeft/></button>
+          <h2>{{agreed?tr('通知來源','Sources'):tr('社群收件匣','Social inbox')}}</h2>
+          <button class="language-switch" @click="setEnglish(!english)">{{english?'繁中':'EN'}}</button>
         </div>
         <div v-if="!agreed" class="social-consent">
-          <p>{{notices.social.does}}</p><p class="risk">{{notices.social.risk}}</p><p>{{notices.social.keeps}}</p>
+          <h3>{{tr('把四個平台的來訊放在一起','Read four inboxes in one place')}}</h3>
+          <p>{{socialNotice.does}}</p><p class="risk">{{socialNotice.risk}}</p><p>{{socialNotice.keeps}}</p>
           <p v-if="refusal" role="alert">{{refusal}}</p>
-          <div><button class="agree" :disabled="deciding" @click="agree">我了解風險，開啟</button><button @click="panel.close()">先不要</button></div>
+          <div><button class="agree" :disabled="deciding" @click="agree">{{tr('我了解風險，開啟','I understand, enable')}}</button><button @click="emit('close')">{{tr('先不要','Not now')}}</button></div>
         </div>
-        <template v-else>
-        <div v-if="opened" class="social-state" role="status">{{opened}}</div>
-        <div v-if="states[packet.state]" class="social-state ig-recheck" role="status"><span>{{states[packet.state]}}</span>
-          <button v-if="packet.state==='denied'" @click="command('windows')">允許讀取通知</button></div>
-        <div v-if="packet.historyError" class="social-state" role="alert">無法讀寫本機加密紀錄，部分通知可能無法在重開後還原。</div>
-        <div v-if="!off('instagram')&&packet.sources?.instagram==='account'&&(settings||selected==='instagram'||!selected)" class="social-state ig-recheck" role="status">
-          <span>IG 收件匣和通知的身分對不上。請按「登入」確認是同一個 IG 帳號，完成後會自動核對。原有通知會保留。</span>
-          <button @click="command('recheck-ig')">重新核對</button>
-        </div>
-        <div v-if="settings" class="social-settings">
+        <div v-else class="social-settings">
+          <p>{{tr('只在此電腦上顯示來訊。關閉來源會清除該平台的 Hub 紀錄、提醒和頭像快取。','Previews are local to this PC. Turning off a source clears its Hub history, reminders and cached avatars.')}}</p>
           <label v-for="(app,id) in apps" :key="id">
             <span :class="['social-icon',id]"><component :is="app.icon"/></span>
             <span>{{app.name}}<small>{{status(id)}}</small><small>{{last(id)}}</small></span>
-            <button v-if="id!=='line'&&!off(id)" type="button" class="sign" :disabled="!!packet.signing" @click.prevent="command((signed(id)&&packet.sources?.[id]!=='login'?'logout:':'login:')+id)">{{signing(id)?'登入中…':signed(id)&&packet.sources?.[id]!=='login'?'登出':'登入'}}</button>
-            <input type="checkbox" :aria-label="app.name" :checked="!off(id)" @change="command('toggle:'+id)">
+            <span v-if="id!=='line'&&!off(id)" class="connection-actions">
+              <button v-if="!signed(id)" type="button" class="sign resume-login" :disabled="!!packet.signing" @click.prevent="command('login:'+id)">{{packet.sources?.[id]==='signingIn'?tr('登入中…','Signing in…'):hasProfile(id)?tr('繼續登入','Resume sign-in'):tr('登入','Sign in')}}</button>
+              <button v-if="hasProfile(id)" type="button" class="sign disconnect" :disabled="!!packet.signing" @click.prevent="disconnectSource(id)">{{tr('解除連接','Disconnect')}}</button>
+            </span>
+            <input type="checkbox" :aria-label="app.name" :checked="!off(id)" @change="toggleSource(id,$event)">
           </label>
-          <p v-if="!off('messenger')&&packet.messengerSync">Messenger · {{packet.messengerSync.watching&&packet.sources?.messenger==='ready'?'正在接收私訊預覽':'等待收件匣連線'}}。只保留收件列表實際顯示的內容，不開聊天室。平台合併或截短的訊息可能不完整。</p>
+          <p v-if="!off('messenger')&&packet.messengerSync">{{tr('Messenger 只保留收件列表顯示的來訊，平台合併或截短的訊息可能不完整。','Messenger keeps inbox previews. The platform may combine or truncate messages.')}}</p>
           <label v-if="autoIG&&!off('instagram')">
             <span class="social-icon instagram"><Instagram/></span>
-            <span>IG 私訊逐則同步<small>{{igStatus}}</small><small>只讀收件匣載入的來訊，不開聊天室。近 24 小時的漏訊可補回部分內容。</small></span>
-            <input type="checkbox" aria-label="IG 私訊逐則同步" :checked="autoIG.enabled" @change="command(autoIG.enabled?'ig-sync-pause':'ig-sync-resume')">
+            <span>{{tr('IG 私訊逐則同步','Individual Instagram messages')}}<small>{{igStatus}}</small>
+              <small>{{tr('只讀收件匣已載入的來訊，近 24 小時的漏訊可補回部分內容。','Only messages already loaded in the inbox are used. Some missed messages from the last 24 hours may be recovered.')}}</small></span>
+            <input type="checkbox" :aria-label="tr('IG 私訊逐則同步','Individual Instagram messages')" :checked="autoIG.enabled" @change="command(autoIG.enabled?'ig-sync-pause':'ig-sync-resume')">
           </label>
           <label v-if="autoLine&&!off('line')">
             <span class="social-icon line"><component :is="apps.line.icon"/></span>
-            <span>LINE 私訊逐則同步<small>{{lineStatus}}</small><small>{{signed('line')?'來訊以 Windows 帳戶加密保留。暫停同步會保留原紀錄。':'用手機掃碼配對。這是非官方連線，會占用一台裝置，手機上的其他登入可能被登出。'}}</small></span>
-            <button type="button" class="sign" :disabled="!!packet.signing" @click.prevent="command((signed('line')&&autoLine.state!=='login'?'logout:':'login:')+'line')">{{signing('line')?'配對中…':signed('line')&&autoLine.state!=='login'?'解除配對':'配對'}}</button>
-            <input type="checkbox" aria-label="LINE 私訊逐則同步" :checked="autoLine.enabled" @change="command(autoLine.enabled?'line-sync-pause':'line-sync-resume')">
+            <span>{{tr('LINE 私訊逐則同步','Individual LINE messages')}}<small>{{lineStatus}}</small><small>{{signed('line')?tr('暫停會保留原紀錄。','Pausing keeps saved history.'):tr('非官方配對會占用一台裝置，也可能讓其他裝置登出。','Unofficial pairing uses a device slot and may sign out other devices.')}}</small></span>
+            <button type="button" class="sign" :disabled="!!packet.signing" @click.prevent="command((signed('line')&&autoLine.state!=='login'?'logout:':'login:')+'line')">{{signing('line')?tr('配對中…','Pairing…'):signed('line')&&autoLine.state!=='login'?tr('解除配對','Unpair'):tr('配對','Pair')}}</button>
+            <input type="checkbox" :aria-label="tr('LINE 私訊逐則同步','Individual LINE messages')" :checked="autoLine.enabled" @change="command(autoLine.enabled?'line-sync-pause':'line-sync-resume')">
           </label>
-          <p>「最近來訊」依最後來訊時間排序，已讀也列入。「約」表示根據相對時間或首次觀測估算。滑鼠停在時間上可查看來源。方向不明或最後一句是你傳的，保留先前確認的來訊。</p>
-          <p>官方帳號、商家和明確的宣傳通知會移到「已忽略」，不跳提示、不計入未讀。一般群組會保留。若有誤判，可以在「已忽略」按保留。</p>
-          <p>關閉來源會停止檢查並清除該平台的本機紀錄。重新開啟時會重新匯入未讀預覽。</p>
+          <p>{{tr('「約」為推估時間。官方、商家和明確促銷通知會移到「已忽略」，可手動保留。靜音只關閉 Hub 的提示，不影響原平台和未讀數。','~ marks estimated times. Official, business and promotional alerts can be restored from Ignored. Muting silences Hub alerts without changing unread counts or platform settings.')}}</p>
         </div>
-        <template v-else>
-          <div v-if="!thread" class="social-filter" aria-label="篩選平台" @click="reportImages">
-            <button :aria-pressed="!selected" @click="selected=''">全部</button>
-            <button v-for="(app,id) in apps" :key="id" :data-social-source="id" :aria-pressed="selected===id" @click="selected=id">{{app.name}}<b v-if="counts[id]">{{counts[id]}}</b></button>
+      </div>
+      <div v-show="agreed&&!settings" class="mail-columns">
+        <section class="inbox-column" :aria-label="tr('對話清單','Conversations')">
+          <div class="desk-head">
+            <button class="icon leave-inbox" :title="tr('回到原本的工作','Return to workspace')" :aria-label="tr('返回工作區','Back to workspace')" @click="emit('close')"><ChevronLeft/></button>
+            <h2>{{tr('社群收件匣','Social inbox')}}</h2>
+            <button class="icon assist-list" :title="tr('選取通知，準備 AI 草稿','Select messages for an AI draft')" :aria-label="tr('整理來訊','Prepare a digest')" :disabled="ignoredView||!groups.length" @click="startAssist('list')"><Sparkles/></button>
+            <button class="icon" :aria-label="tr('通知來源','Sources')" :title="tr('通知來源','Sources')" @click="showSettings"><Settings2/></button>
           </div>
-          <div v-if="!thread" class="mail-tabs" aria-label="通知分類" @click="reportImages">
-            <button :aria-pressed="!ignoredView" @click="ignoredView=false">收件匣 <span>{{current.length}}</span></button>
-            <button @click="panel.close();emit('tasks')">待處理 <span>{{tasks}}</span></button>
-            <button :aria-pressed="ignoredView" @click="ignoredView=true">已忽略 <span>{{filtered.length}}</span></button>
+          <div class="source-search">
+            <label class="inbox-search"><Search/><input ref="searchBox" v-model="query" type="search" :placeholder="tr('搜尋姓名或訊息','Search inbox')" :aria-label="tr('搜尋姓名或訊息','Search name or message')" autocomplete="off" @keydown.esc="query&&($event.preventDefault(),$event.stopPropagation(),query='')"></label>
+            <label class="platform-select">
+              <select :aria-label="tr('篩選平台','Platform')" v-model="selected" @change="changeSource">
+                <option value="">{{tr('所有平台','All apps')}}</option>
+                <option v-for="(app,id) in apps" :key="id" :value="id">{{app.name}}{{counts[id]?' · '+counts[id]:''}}</option>
+              </select><ChevronDown/>
+            </label>
           </div>
-          <div v-if="thread" class="source-note">{{apps[selected].name}} · {{current.length}} 則 Hub 通知</div>
-          <div v-else-if="selected" class="source-note">{{status(selected)}} · {{last(selected)}}</div>
-          <form v-if="threadHead?.igLabel" class="ig-identity" @submit.prevent="saveIdentity">
-            <span v-if="threadHead.igPending">等待 IG 收件匣核對名稱，這個對話也可能是群組。</span>
-            <span v-else-if="threadHead.igGroup">已設為群組，仍會保留通知。</span>
-            <span v-else-if="!threadHead.igName">名稱已從 IG 收件匣同步。</span>
-            <label>本機暱稱<input v-model="nickname" maxlength="24" autocomplete="off" placeholder="選填，留空使用自動名稱"></label>
-            <button type="submit" :disabled="!edited">儲存</button>
-            <label><input type="checkbox" v-model="asGroup">群組，不列入最近來訊</label>
-          </form>
-          <div class="social-list" :key="thread+selected+ignoredView">
+          <div class="inbox-tools">
+            <nav :aria-label="tr('收件匣分類','Filters')">
+              <button v-for="(label,key) in labels" :key="key" :aria-pressed="tab===key" @click="setTab(key)">{{label}}<b v-if="key==='unread'&&unreadCount">{{unreadCount>99?'99+':unreadCount}}</b><b v-if="key==='later'&&laterCount" :class="{due:due.length}">{{laterCount}}</b></button>
+            </nav>
+          </div>
+          <div v-if="opened" class="social-state" role="status">{{opened}}</div>
+          <div v-if="states[packet.state]" class="social-state ig-recheck" role="status"><span>{{states[packet.state]}}</span>
+            <button v-if="packet.state==='denied'" @click="command('windows')">{{tr('允許讀取通知','Enable access')}}</button></div>
+          <div v-if="packet.historyError" class="social-state" role="alert">{{tr('加密紀錄讀寫失敗，重開後部分通知可能無法還原。','Encrypted history failed. Some previews may not survive restart.')}}</div>
+          <div v-if="!off('instagram')&&packet.sources?.instagram==='account'&&(selected==='instagram'||!selected)" class="social-state ig-recheck" role="status">
+            <span>{{tr('IG 帳號不符，已暫停同步。','Instagram account mismatch. Sync paused.')}}</span>
+            <button @click="command('recheck-ig')">{{tr('重新核對','Recheck')}}</button>
+          </div>
+          <div v-if="selected&&packet.sources?.[selected]!=='ready'" class="source-note">{{status(selected)}} · {{last(selected)}}</div>
+          <button class="due-block" v-if="due.length&&tab!=='later'" @click="openReminders"><AlarmClock/>{{tr(due.length+' 段對話到了提醒時間',due.length+' due for review')}}<ChevronRight/></button>
+          <div ref="scrollList" class="inbox-list" :aria-label="tr('通知對話','Inbox threads')">
+            <div v-if="!groups.length" class="inbox-empty" role="status"><Inbox/>
+              <strong>{{query.trim()?tr('找不到符合的通知','No matches'):off(selected)?tr('此平台已暫停','Source paused'):ignoredView?tr('沒有已忽略的通知','No ignored alerts'):tab==='unread'?tr('未讀都看完了','All caught up'):tab==='later'?tr('尚未設定提醒','No reminders set'):tr('還沒有收到通知','No notifications yet')}}</strong>
+              <button v-if="query.trim()" @click="query='';searchBox?.focus()">{{tr('清除搜尋','Clear search')}}</button>
+              <button v-else-if="tab!=='all'" @click="setTab('all')">{{tr('查看全部','View all')}}</button>
+            </div>
+            <div v-for="g in groups" :key="g.id" class="inbox-entry" :class="{unseen:g.unread>0,chosen:thread===g.id&&!assist}">
+              <button class="conversation-row social-row" :disabled="ignoredView" :aria-current="thread===g.id&&!assist?'true':null"
+                :aria-label="apps[g.item.source].name+'，'+g.item.title+'，'+g.unread+tr(' 則未讀，',' unread, ')+summary(g.item)"
+                @click="preview(g.item)">
+                <SocialAvatar :item="g.item" :app="apps[g.item.source]" @settled="reportImages"/>
+                <span class="conversation-copy">
+                  <span class="conversation-heading"><strong class="crop"><SocialText :text="g.item.title||apps[g.item.source].name"/></strong>
+                    <Pin v-if="g.item.pinned"/><BellOff v-if="g.item.muted"/><AlarmClock v-if="g.item.remindAt" :class="{due:g.item.remindAt<=now.getTime()}"/>
+                    <time :title="hintFor(g.item)">{{tab==='later'?stamp(g.item.remindAt):localizedStamp(g.stamp)}}</time></span>
+                  <span class="conversation-snippet">
+                    <span class="crop"><span v-if="ignoredView" class="reason">{{reasons[g.item.ignored]}} · </span><span v-if="g.item.igPending">{{tr('待確認','Unverified')}} · </span><SocialText :text="summary(g.item)"/></span>
+                    <b v-if="g.unread" :class="{earlier:!g.item.unread}" :title="g.unread+' 則 Hub 未讀'">{{g.item.unread?'':tr('先前 ','Older ')}}{{g.unread>99?'99+':g.unread}}</b>
+                  </span>
+                </span>
+              </button>
+              <button v-if="ignoredView" class="social-rule" :title="actionTitle(g.item)" :aria-label="actionTitle(g.item)" @click="setRule(g.item)"><Undo2/>{{tr("保留","Keep")}}</button>
+            </div>
+          </div>
+          <div class="inbox-bottom">
+            <button :disabled="!['all','unread'].includes(tab)||!unreadCount||!!query.trim()" :title="readLabel" @click="markList"><CheckCheck/>{{tr('全部標為已讀','Mark all read')}}</button>
+            <button @click="emit('tasks')"><ListChecks/>{{tr('待處理','Tasks')}} <b v-if="tasks">{{tasks}}</b><ChevronRight/></button>
+          </div>
+        </section>
+        <section class="reader-column" :aria-label="tr('來訊預覽','Message preview')">
+          <template v-if="assist&&active">
+            <SocialAssist v-show="!proposed" :key="assist" :items="assistItems" :thread="assist==='thread'" :english="english" :can-prepare="!!destinations.length" @close="endAssist" @prepare="confirmDraft"/>
+            <form v-if="proposed" class="transfer" @submit.prevent="placeDraft">
+              <h2>{{tr('帶到私人 AI 對話','Prepare a private AI chat')}}</h2>
+              <p>{{tr('只會填入指定的空白輸入框。送出後，AI 服務會收到草稿，Hub 也會留下聊天紀錄。','Only an empty composer can receive a draft. Sending it later shares it with that AI provider and adds it to Hub history.')}}</p>
+              <label>{{tr('選擇目的地','Choose a destination')}}<select required v-model="destination" @change="transferError=''">
+                <option disabled value="">{{tr('選擇未分享且未開工具的單一 AI 對話','Private chat with one agent and no Hub tools')}}</option>
+                <option v-for="t in destinations" :key="t.room" :value="t.room">{{t.name}} · {{t.agent}}</option>
+              </select></label>
+              <pre>{{proposed}}</pre>
+              <p role="alert" v-if="transferError">{{transferError}}</p>
+              <div><button type="button" @click="proposed=''">{{tr('返回編輯','Back to draft')}}</button>
+                <button type="submit" class="primary" :disabled="!transferTarget">{{tr('只填入草稿','Fill draft only')}}</button></div>
+            </form>
+          </template>
+          <template v-else-if="threadHead">
+            <div class="reader-heading" tabindex="-1">
+              <button class="icon return-list" :aria-label="tr('返回收件匣','Back to inbox')" @click="back"><ChevronLeft/></button>
+              <SocialAvatar :item="threadHead" :app="apps[threadHead.source]"/>
+              <div class="heading-text">
+                <h2 class="crop"><SocialText :text="threadHead.title||apps[threadHead.source].name"/></h2>
+                <small>{{apps[threadHead.source].name}} · {{current.length}} {{tr('則通知',current.length===1?'notification':'notifications')}}</small>
+              </div>
+              <button v-if="opens" class="external-link" :title="tr('開啟原平台，對方可能看到已讀','Open in the app. May mark as read.')" @click="visit(threadHead)">{{tr('開啟','Open')}} {{apps[threadHead.source].name}}<ArrowUpRight/></button>
+              <button class="icon more-actions" :aria-expanded="extra" :aria-label="tr('更多動作','More actions')" @click="extra=!extra;remindCard=editIdentity=false"><Ellipsis/></button>
+            </div>
+            <div class="thread-tools">
+              <button :disabled="!current.some(x=>x.unread)" @click="markThread"><CheckCheck/>{{tr('標為已讀','Mark read')}}</button>
+              <button :class="{on:threadHead.pinned}" :aria-pressed="!!threadHead.pinned" @click="command('pin:'+threadHead.key)"><PinOff v-if="threadHead.pinned"/><Pin v-else/>{{threadHead.pinned?tr('取消釘選','Unpin'):tr('釘選','Pin')}}</button>
+              <button :class="{on:!!threadHead.remindAt}" :aria-expanded="remindCard" @click="editReminder"><AlarmClock/>{{tr('提醒','Remind')}}</button>
+              <button :class="{on:threadHead.muted}" :aria-pressed="!!threadHead.muted" @click="command('mute:'+threadHead.key)"><BellRing v-if="threadHead.muted"/><BellOff v-else/>{{threadHead.muted?tr('取消靜音','Unmute'):tr('靜音','Mute')}}</button>
+            </div>
+            <div v-if="extra" class="secondary-tools">
+              <button v-if="threadHead.igLabel" @click="editIdentity=true;extra=false">{{tr('編輯 IG 名稱或群組','Edit Instagram label or group')}}</button>
+              <button :title="actionTitle(threadHead)" @click="setRule(threadHead);extra=false"><Undo2 v-if="threadHead.explicitKeep"/><EyeOff v-else/>{{threadHead.explicitKeep?tr('恢復自動','Restore automatic filtering'):threadHead.forThread?tr('忽略對話','Ignore thread'):tr('忽略通知','Ignore notification')}}</button>
+            </div>
+            <div v-if="threadHead.remindAt&&!remindCard" class="reminder-banner" :class="{due:threadHead.remindAt<=now.getTime()}">
+              <AlarmClock/>{{threadHead.remindAt<=now.getTime()?tr('提醒時間已到','Reminder due'):tr('提醒我','Remind me')}} · {{stamp(threadHead.remindAt)}}
+              <button @click="remind(0)">{{tr('完成','Done')}}</button>
+            </div>
+            <form v-if="remindCard" class="reminder-form" @submit.prevent="remind(Date.parse(reminderTime))">
+              <div><button type="button" @click="remind(Date.now()+15*60000)">{{tr('15 分鐘後','In 15 min')}}</button>
+                <button type="button" @click="remind(Date.now()+3600000)">{{tr('1 小時後','In 1 hour')}}</button>
+                <button type="button" @click="remind(new Date().setHours(33,0,0,0))">{{tr('明早 9 點','Tomorrow 9 am')}}</button></div>
+              <div><input type="datetime-local" v-model="reminderTime" required :aria-label="tr('本機時間','Local time')"><button type="submit" class="primary">{{tr('設定提醒','Set reminder')}}</button>
+                <button type="button" v-if="threadHead.remindAt" @click="remind(0)">{{tr('移除','Remove')}}</button></div>
+              <small>{{tr('在 Hub 內提醒。逾時未開啟時，下次回來仍可查看。','Reminders appear in Hub. Overdue items stay in Later until dismissed.')}}</small>
+              <p v-if="reminderError" role="alert">{{reminderError}}</p>
+            </form>
+            <form v-if="editIdentity&&threadHead.igLabel" class="ig-identity" @submit.prevent="saveIdentity();editIdentity=false">
+              <label>{{tr('本機暱稱','Local nickname')}}<input v-model="nickname" maxlength="24" autocomplete="off" :placeholder="tr('留空使用自動名稱','Blank uses original name')"></label>
+              <div><button type="submit" :disabled="!edited">{{tr('儲存','Save')}}</button><button type="button" @click="editIdentity=false">{{tr('取消','Cancel')}}</button></div>
+              <label><input type="checkbox" v-model="asGroup">{{tr('群組，不列入最近來訊','Group, hide from recent senders')}}</label>
+            </form>
+          <div class="social-list" :key="thread">
             <div v-if="lineKey" class="line-peek">
               <div class="peek-head">
-                <strong>{{autoLine?.enabled?'LINE 私訊 · 自動同步':'LINE 近期來訊'}}</strong>
-                <button v-if="peek" @click="clearPeek">{{peek.pending?'取消':'收起'}}</button>
-                <button v-else @click="recentLine">查看近期來訊</button>
+                <strong>{{autoLine?.enabled?tr('LINE 私訊 · 自動同步','LINE · Auto sync'):tr('LINE 近期來訊','Recent LINE messages')}}</strong>
+                <button v-if="peek" @click="clearPeek">{{peek.pending?tr('取消','Cancel'):tr('收起','Hide')}}</button>
+                <button v-else @click="recentLine">{{tr('查看近期來訊','Check messages')}}</button>
               </div>
-              <small v-if="!peek&&autoLine?.enabled">{{linePreviewNote(threadHead)||'新來訊會自動列在下方，不送已讀。'}}</small>
-              <small v-else-if="!peek">按下後唯讀核對此私訊最近一頁，最多顯示 5 則對方傳來的文字。離開即清除，不送已讀。</small>
-              <small v-else-if="peek.pending" role="status">正在核對聯絡人與近期來訊…</small>
+              <small v-if="!peek&&autoLine?.enabled">{{english?'Automatic previews without read receipts.':linePreviewNote(threadHead)||'新來訊會自動列在下方，不送已讀。'}}</small>
+              <small v-else-if="!peek">{{tr('只查看最近一頁的 5 則來訊，離開即清除，不送已讀。','Check up to five recent messages without a read receipt. Cleared on leaving.')}}</small>
+              <small v-else-if="peek.pending" role="status">{{tr('正在核對聯絡人與近期來訊…','Checking the contact and recent previews…')}}</small>
               <small v-else-if="peek.error" role="alert">{{peek.error}}</small>
               <template v-else>
-                <small v-if="!peek.messages.length">最近一頁沒有可讀取的對方文字訊息。</small>
-                <small v-if="peek.partial">部分訊息非文字或無法讀取，以下內容可能不完整。</small>
+                <small v-if="!peek.messages.length">{{tr('最近一頁沒有可讀取的對方文字訊息。','No incoming text was found.')}}</small>
+                <small v-if="peek.partial">{{tr('部分訊息非文字或無法讀取，以下內容可能不完整。','Some messages could not be shown.')}}</small>
                 <div v-for="(message,i) in peek.messages" :key="i" class="peek-entry">
                   <time>{{precise(message.At)}}</time><SocialText :text="message.Text"/>
                 </div>
               </template>
             </div>
-            <p v-if="!visible.length">{{off(selected)?'此來源已暫停。':ignoredView?'沒有已忽略的通知。':'尚未收到可辨識的通知。'}}</p>
-            <template v-for="{item,heading,clock,gap,updates} in timeline" :key="item.key">
-            <div v-if="heading" class="social-day" role="heading" aria-level="3">{{heading}}</div>
-            <div :class="['social-item',{fresh:item.unread&&!item.ignored,gap}]">
-            <button class="social-row" :disabled="!!item.ignored"
-              :aria-label="(item.unread?'未讀，':'')+apps[item.source].name+'，'+item.title+'，'+notificationText(item)"
-              :title="item.ignored?reasons[item.ignored]:opens?'在 '+apps[item.source].name+' 開啟':item.unread?'只在 Hub 標為已讀':'已查看'" @click="(opens||item.unread)&&!item.ignored&&visit(item)">
-              <SocialAvatar :item="item" :app="apps[item.source]" @settled="reportImages"/>
-              <span class="social-copy"><small>{{apps[item.source].name}}{{item.igPending?' · 待確認':item.igGroup?' · 群組':''}} <time :title="socialTimeHint(item)">{{clock}}</time></small>
-                <strong v-if="label(item)!==apps[item.source].name"><SocialText :text="item.title"/></strong><span v-if="item.preview" :class="{'line-message':lineKey&&item.lineSync||thread&&(item.messengerOrder||item.source==='instagram')}"><SocialText :text="lineKey&&item.lineBody||thread&&(item.messengerBody||item.igBody)||notificationText(item)"/></span>
-                <small v-if="item.ignored" class="reason">{{reasons[item.ignored]}}</small>
-                <small v-else-if="item.igBody&&item.imported" class="source-count">IG · 已同步的歷史來訊</small>
-                <small v-else-if="!instagramCount(item)&&item.listOnly" class="source-count">從收件列表補入 · 原平台已讀</small>
-                <small v-else-if="linePreviewNote(item)" class="source-count">{{linePreviewNote(item)}}</small>
-                <small v-else-if="item.messengerOrder&&item.nativeCount>1" class="source-count">Messenger 收件時有 {{item.nativeCount}} 則未讀</small>
-                <small v-else-if="!instagramCount(item)&&item.nativeCount>1&&!item.lineSync" class="source-count">收件時有 {{item.nativeCount}} 則未讀 · 僅顯示最新一則</small>
-              </span>
-              <i v-if="item.unread&&!item.ignored" aria-hidden="true"/>
-            </button>
-            <button v-if="(item.source==='line'||item.source==='messenger')&&item.direct&&!thread&&!item.ignored&&conversationId(item)" class="social-rule ig-manage" :title="opens?'只在 Hub 查看，不送已讀':null" :aria-label="'查看通知對話 '+item.title" @click="open(item.source,conversationId(item))">{{opens?'預覽':'對話'}}</button>
-            <button v-if="item.igLabel&&!thread&&!item.ignored" class="social-rule ig-manage" :aria-label="'管理 '+item.igLabel" @click="open('instagram',conversationId(item))">管理</button>
-            <button v-if="opens&&item.unread&&!item.ignored&&!thread" class="social-rule" title="只在 Hub 標為已讀" :aria-label="'只在 Hub 將 '+item.title+' 標為已讀'" @click="command('read:'+item.key)"><Check/><span>已讀</span></button>
-            <button class="social-rule" :title="actionTitle(item)" :aria-label="actionTitle(item)" @click="setRule(item)">
-              <Undo2 v-if="item.ignored||item.explicitKeep"/><EyeOff v-else/>
-              <span>{{item.ignored?'保留':item.explicitKeep?'自動':'忽略'}}</span>
-            </button>
-            </div>
-            <button v-if="updates" class="ig-updates" type="button" :aria-expanded="expanded.has(updates.id)"
-                    @click="toggleUpdates(updates.id)">
-              <ChevronRight/>{{expanded.has(updates.id)?'收合':'展開'}}先前 {{updates.older}} 次數量更新
-              <small v-if="updates.unread">· {{updates.unread}} 筆未讀</small>
+            <template v-for="row in timeline" :key="row.item.key">
+            <div v-if="row.heading" class="social-day" role="heading" aria-level="3">{{localHeading(row)}}</div>
+            <article class="inbox-message" :class="{fresh:row.item.unread}">
+              <time :title="hintFor(row.item)">{{localizedStamp(row.clock)}}</time>
+              <div>
+                <SocialText :text="summary(row.item)"/>
+                <small v-if="linePreviewNote(row.item)">{{english?'LINE preview':linePreviewNote(row.item)}}</small>
+                <small v-else-if="!instagramCount(row.item)&&row.item.listOnly">{{tr('收件列表預覽 · 原平台已讀','Inbox preview · Read on platform')}}</small>
+                <small v-else-if="!instagramCount(row.item)&&row.item.nativeCount>1&&!row.item.lineSync">{{tr('收件時有 '+row.item.nativeCount+' 則未讀',row.item.nativeCount+' unread on receipt')}}</small>
+              </div>
+              <button v-if="row.item.unread" class="icon" :aria-label="tr('只在 Hub 將這一則標為已讀','Mark this message read in Hub')" :title="tr('只在 Hub 標為已讀','Mark read in Hub')" @click="command('read:'+row.item.key)"><Check/></button>
+            </article>
+            <button v-if="row.updates" class="ig-updates" type="button" :aria-expanded="expanded.has(row.updates.id)"
+                    @click="toggleUpdates(row.updates.id)">
+              <ChevronRight/>{{expanded.has(row.updates.id)?tr('收合','Hide'):tr('展開','Show')}} {{row.updates.older}} {{tr('次數量更新','previous updates')}}
+              <small v-if="row.updates.unread">· {{row.updates.unread}} {{tr('筆未讀','unread')}}</small>
             </button>
             </template>
           </div>
-          <div class="social-foot">{{ignoredView?'保留後回到收件匣。對話可恢復提醒，無法辨識對話時只保留這一則。':opens?'點一則會開啟原平台的對話，對方可能看到已讀。右側的已讀與忽略只在 Hub 生效。':thread?'僅顯示這個對話在 Hub 收到的通知。已讀與忽略只在 Hub 生效。':'已讀與忽略只在 Hub 生效。通知預覽以 Windows 帳戶加密。'}}</div>
-        </template>
-        </template>
-      </section>
-    </dialog>
+            <div class="reader-bottom">
+              <span><ShieldCheck/>{{tr('只在 Hub 預覽，不會傳送已讀','Local preview · No read receipt')}}</span>
+              <button @click="startAssist('thread')"><Sparkles/>{{tr('整理或擬回覆','Summarize or draft')}}</button>
+            </div>
+          </template>
+          <div class="quiet-start" v-else>
+            <div>
+              <div class="stack-mark"><MessagesSquare/><span v-if="unreadCount">{{unreadCount}}</span></div>
+              <h2>{{ignoredView?tr('已忽略的來訊','Ignored notifications'):tab==='later'?tr('留給稍後的對話','Follow up later'):unreadCount?tr('有 '+unreadCount+' 則未讀訊息',unreadCount+' unread messages'):tr('沒有未讀訊息','All caught up')}}</h2>
+              <p>{{ignoredView?tr('按下保留，將通知移回收件匣。','Select Keep to return a notification to the inbox.'):tr('選一段對話，在這裡看來訊。只有開啟原平台時，對方才可能看到已讀。','Select a conversation to read it here. Opening the original app may send a read receipt.')}}</p>
+              <button v-if="groups.length&&!ignoredView" class="first-thread" @click="preview((groups.find(g=>g.unread)||groups[0]).item)">{{groups.some(g=>g.unread)?tr('查看未讀','Preview first unread'):tr('查看來訊','View messages')}}<ChevronRight/></button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
   </Teleport>
 </template>
+<style>
+#owner-social{position:fixed;inset:0 0 0 var(--rail-width,60px);z-index:8;background:var(--paper);color:var(--ink)}
+.owner-rail .rail-social .rail-dot{top:auto;bottom:3px;right:3px}
+.social-draft-note{padding:7px 12px;color:var(--muted);font-size:12px}
+.social-draft-note button{color:var(--blue)}
+</style>
 <style scoped>
-.social-panel,.social-pop{color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:0 15px 54px #0003;font:inherit}
-.social-panel{width:min(530px,94vw);margin:auto;padding:0;overflow:hidden}
-.social-panel::backdrop{background:#0c0e1b65}
+.inbox-tools,.inbox-tools nav,.inbox-entry,.social-row,.social-pop,.social-jump,.social-settings label,.thread-tools,.inbox-bottom{display:flex;align-items:center}
+.social-list,.social-settings{display:block}
+.social-state{padding:10px 15px;font-size:13px}
+.mail-desk,.mail-columns{width:100%;height:100%;overflow:hidden}
+.mail-desk{--shade:color-mix(in srgb,var(--side) 72%,var(--paper));--space:clamp(14px,2.4vw,32px);background:var(--paper)}
+.mail-columns{display:grid;grid-template-columns:clamp(346px,33vw,448px) minmax(0,1fr)}
+.inbox-column,.reader-column,.desk-settings{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;overflow:hidden}
+.desk-settings{max-width:730px;margin:auto;padding:10px 0 18px}
+.inbox-column{border-right:1px solid var(--line)}
+.desk-head,.reader-heading,.source-search,.reader-bottom,.secondary-tools,.reminder-banner,.reminder-form div,.transfer>div,.due-block{display:flex;align-items:center;gap:9px;flex:none}
+.desk-head{padding:16px 16px 11px}
+.desk-head h2{font-size:19px;font-weight:680;flex:1;letter-spacing:.01em}
+.desk-head .icon,.reader-heading .icon,.inbox-message .icon,.due-toast .icon{flex:none;width:31px;height:31px;display:inline-grid;place-items:center;color:var(--muted);background:none}
+.desk-head .icon:hover,.reader-heading .icon:hover,.inbox-message .icon:hover,.due-toast .icon:hover{background:var(--hover);color:var(--ink)}
+.desk-head .assist-list,.language-switch,.thread-tools .on{color:var(--blue)}
+.reader-heading{padding:17px var(--space) 10px;gap:13px;outline:none}
+.reader-heading h2{font-size:17px}
+.reader-column{background:var(--shade)}
+.reader-heading,.thread-tools,.reader-bottom{background:var(--paper)}
+.reader-bottom{justify-content:space-between;gap:10px;flex-wrap:wrap;min-height:56px;border-top:1px solid var(--line);padding:10px var(--space)}
+.reader-bottom span{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.reader-bottom button,.first-thread,.reminder-form button,.secondary-tools button,.transfer button,.language-switch,.reminder-banner button{padding:7px 12px;border-radius:9px;font-weight:600;color:var(--blue);background:var(--light);font-size:13px}
+.reader-bottom button:hover,.first-thread:hover,.secondary-tools button:hover,.reminder-form button:hover{filter:brightness(.96)}
+.reader-bottom svg,.first-thread svg,.secondary-tools svg,.reminder-banner svg,.due-block svg{width:16px;height:16px}
+.reader-column .thread-tools{padding:0 var(--space) 10px;gap:10px;flex-wrap:wrap}
+.reader-column .thread-tools button:last-child{margin-left:0}
+.source-search{padding:0 16px 6px}
+.source-search .inbox-search{flex:1;width:auto;min-width:0}
+.source-search .platform-select select{max-width:122px;background:var(--input);padding:8px 23px 8px 10px;border-radius:10px}
+.inbox-column .inbox-tools{padding:0 17px}
+.inbox-column .inbox-tools nav{width:100%;gap:10px;justify-content:space-between}
+.inbox-column .inbox-tools nav button{font-size:13px;white-space:nowrap}
+.inbox-column .inbox-entry.chosen{background:var(--light)}
+.inbox-column .conversation-row{gap:13px;padding:12px 11px}
+.inbox-column .conversation-heading{gap:6px}
+.conversation-heading svg{width:13px;height:13px;color:var(--muted)}
+.inbox-column .inbox-entry+.inbox-entry::before{left:68px}
+.inbox-column .inbox-entry.chosen::before,.inbox-column .inbox-entry.chosen+.inbox-entry::before{display:none}
+.inbox-column .inbox-bottom{min-height:57px;padding:8px 12px}
+.inbox-column .inbox-bottom button:first-child{color:var(--muted)}
+.inbox-column .inbox-list{padding:8px}
+.inbox-column .due,.reader-column .due{color:var(--warning)}
+.due-block,.reminder-banner{padding:9px 16px;font-size:13px;color:var(--blue);background:var(--light);border-radius:0}
+.due-block{justify-content:flex-start}.due-block svg:last-child,.reminder-banner button{margin-left:auto}
+.reminder-form,.secondary-tools{flex:none;padding:11px var(--space);background:var(--paper);border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
+.reminder-form div{flex-wrap:wrap;margin-bottom:9px;gap:6px}
+.reminder-form input,.transfer select{font:inherit;max-width:100%;color:var(--ink);background:var(--input);border:1px solid var(--border);padding:7px 10px;border-radius:8px}
+.reminder-form small{color:var(--muted);font-size:12px}
+.reminder-form .primary,.transfer .primary,.quiet-start .first-thread{background:var(--action);color:white}
+.transfer{padding:var(--space);max-width:740px;margin:0 auto;min-width:0;width:100%;overflow:auto}
+.transfer h2{font-size:18px}.transfer p{margin:14px 0;color:var(--muted);font-size:14px}.transfer [role=alert],.reminder-form [role=alert]{color:var(--alert)}
+.transfer select{display:block;width:100%;margin-top:8px}
+.transfer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto;background:var(--paper);font:inherit;font-size:14px;padding:18px;border:1px solid var(--line);border-radius:12px}
+.transfer>div{justify-content:flex-end}
+.quiet-start{display:grid;place-items:center;text-align:center;height:100%;overflow:auto;padding:var(--space)}
+.quiet-start>div{max-width:350px}.quiet-start h2{font-size:21px;margin:18px 0 9px}
+.quiet-start p{font-size:14px;line-height:1.7;color:var(--muted);margin:0 auto 18px}
+.stack-mark{margin:auto;width:68px;height:68px;position:relative;display:grid;place-items:center;color:var(--blue);border-radius:22px;background:var(--light)}
+.stack-mark svg{width:34px;height:34px;stroke-width:1.55}
+.stack-mark span{position:absolute;top:-5px;right:-7px;padding:0 6px;min-width:23px;border-radius:12px;font:600 12px/23px "Segoe UI",sans-serif;background:var(--action);color:white;box-shadow:0 0 0 3px var(--shade)}
+.reader-column .social-list{padding:6px var(--space) 22px}
+.reader-column .social-day{background:var(--shade);top:-7px;max-width:820px;margin:auto}
+.reader-column .inbox-message{max-width:820px;margin:4px auto;padding:12px 14px;border-radius:11px;background:var(--paper)}
+.reader-column .inbox-message.fresh{background:var(--paper);box-shadow:inset 3px 0 var(--blue)}
+.reader-column .line-peek,.reader-column .ig-identity{max-width:820px;margin:10px auto;width:100%}
+.reader-column .ig-identity{width:calc(100% - 32px)}
+.due-toast{position:fixed;z-index:11;right:18px;bottom:18px;display:flex;padding:7px 10px;gap:12px;align-items:center;max-width:calc(100vw - 36px);box-shadow:0 10px 55px #0003;border:1px solid var(--border);background:var(--paper);border-radius:15px;color:var(--blue);font-size:14px}
+.desk-settings .social-settings{padding:3px 15px}.desk-settings .social-settings label{border-bottom:1px solid var(--line);border-radius:0}
+.social-settings label>span:nth-child(2){min-width:0;flex:1;font-size:14px}
+.desk-settings .social-settings p{line-height:1.7}
+.social-consent h3{font-size:18px;margin:18px 0}
+@media(max-width:920px){
+ .mail-columns{display:flex}.inbox-column,.reader-column{width:100%;border:0}
+ .mail-desk:not(.has-reader) .reader-column,.mail-desk.has-reader .inbox-column{display:none}
+ .reader-column .thread-tools{gap:3px;justify-content:space-between}
+ .reader-bottom{gap:8px}.reader-bottom button{margin-left:auto}
+}
+@media(max-width:510px){
+ .desk-head{padding:12px 11px}.desk-head h2{font-size:17px}
+ .reader-heading{padding:12px 10px;gap:8px}
+ .reader-heading .sender{width:32px;height:32px;margin-right:4px}
+ .reader-heading .heading-text small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .reader-heading .external-link{font-size:12px;padding:6px}
+ .desk-settings .social-settings label{padding:10px 1px;gap:8px}
+ .reader-column .thread-tools{padding-inline:7px}
+ .reader-column .thread-tools button{font-size:12px;padding:6px;gap:3px}
+ .source-search{padding-inline:12px}
+ .inbox-column .inbox-tools nav{gap:7px}
+ .inbox-column .inbox-tools{padding:0 12px}
+ .reader-bottom{padding:8px 12px}
+ .reader-bottom span{font-size:11px}
+ .reader-bottom button{font-size:12px;padding:7px}
+ .reader-column .social-list{padding:5px 10px}
+ .reader-column .inbox-message{padding:9px;gap:6px}
+ .reader-column .inbox-message time{width:55px}
+}
+@media(max-width:380px){.reader-heading .sender,.thread-tools svg,.reader-bottom span svg{display:none}.reader-bottom span{max-width:48%}.inbox-column .inbox-tools nav button{font-size:12px;gap:3px}}
 .social-offer{display:block;width:calc(100% - 16px);margin:2px 8px 6px;padding:9px 11px;border-radius:10px;text-align:left;font-size:13px;line-height:1.5;color:var(--muted);background:var(--input)}
 .social-offer:hover{color:var(--blue)}
 .social-consent{padding:2px 20px 20px}.social-consent p{margin:0 0 11px;font-size:14px;line-height:1.7;color:var(--muted)}.social-consent .risk{color:var(--ink)}
 .social-consent div{display:flex;gap:9px;margin-top:16px}.social-consent button{padding:9px 16px;border-radius:10px;font-size:14px;font-weight:550;color:var(--blue);background:var(--light)}
 .social-consent .agree{background:var(--action);color:#fff}
 .social-settings .sign{flex:none;margin-left:auto;padding:6px 11px;border-radius:9px;font-size:13px;font-weight:550;color:var(--blue);background:var(--light)}.social-settings .sign:disabled{opacity:.6}.social-settings .sign+input{margin-left:6px}
-.social-panel section{display:flex;flex-direction:column;max-height:min(78dvh,680px);min-height:0}
-.social-top,.social-filter,.social-row,.social-pop,.social-jump,.social-settings label,.social-read{display:flex;align-items:center}
-.social-top{padding:14px 16px;gap:6px}.social-top h2{font-size:18px;flex:1;margin:0}
-.social-read{color:var(--blue);font-size:13px;gap:5px;padding:6px}.social-read svg{width:16px}.social-read:disabled{opacity:.48}
-.social-filter{gap:4px;flex-wrap:wrap;padding:0 16px 13px;border-bottom:1px solid var(--line)}
-.social-filter button{font-size:13px;padding:5px 10px;border-radius:9px;color:var(--muted)}
-.social-filter button[aria-pressed=true]{background:var(--action);color:white}
-.social-list,.social-settings{overflow:auto;overscroll-behavior:contain;padding:6px 10px}
-.social-row,.social-jump{gap:13px;text-align:left;width:100%;padding:11px;border-radius:11px}
-.social-row:hover,.social-jump:hover,.social-settings label:hover{background:var(--hover)}
-.social-row i{height:8px;width:8px;border-radius:50%;background:var(--action)}
-.mail-tabs{display:flex;align-items:center;gap:20px;padding:0 17px;border-bottom:1px solid var(--line)}
-.mail-tabs button{height:39px;padding:0 2px;font-size:13px;border-bottom:2px solid transparent;color:var(--muted);border-radius:0}
-.mail-tabs button[aria-pressed=true]{color:var(--blue);border-color:var(--blue);font-weight:600}
-.mail-tabs span{font-size:12px;font-variant-numeric:tabular-nums}
+.connection-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:46%}
+.connection-actions .sign{margin:0}
+.connection-actions .resume-login+.disconnect{background:transparent;color:var(--muted)}
+@media(max-width:580px){.connection-actions{flex-direction:column;align-items:flex-end}.connection-actions .sign{padding:6px 7px}}
+.heading-text{min-width:0;flex:1}
+.heading-text h2{font-size:20px;font-weight:680;line-height:1.45;letter-spacing:.02em}
+.heading-text small{display:block;color:var(--muted);font-size:12px}
+.inbox-search{display:flex;align-items:center;gap:8px;background:var(--input);border-radius:10px;padding:7px 11px;width:min(43%,228px);color:var(--muted)}
+.inbox-search svg{width:16px;height:16px}
+.inbox-search input{min-width:0;flex:1;border:none;background:none;color:var(--ink);outline:none;padding:0;font-size:13px}
+.inbox-search input::placeholder{color:var(--muted)}
+.inbox-search:focus-within{box-shadow:0 0 0 2px var(--focus)}
+.inbox-tools,.thread-tools{flex:none;padding:0 20px;gap:10px;border-bottom:1px solid var(--line)}
+.inbox-tools nav{gap:21px;flex:none;padding:0;overflow:visible}
+.inbox-tools nav button{height:43px;gap:6px;font-size:14px;font-weight:550;color:var(--muted);border-bottom:2px solid transparent;border-radius:0}
+.inbox-tools nav button[aria-pressed=true]{color:var(--blue);border-color:currentColor;font-weight:650}
+.inbox-tools nav button:hover{color:var(--ink)}
+.inbox-tools b,.conversation-snippet b,.inbox-bottom b{font:600 11px/18px "Segoe UI",sans-serif;text-align:center;border-radius:10px;min-width:18px;padding:0 5px;font-variant-numeric:tabular-nums}
+.inbox-tools b,.inbox-bottom b{background:var(--light);color:var(--blue)}
+.platform-select{position:relative;display:flex;align-items:center;margin-left:auto}
+.platform-select select{cursor:pointer;appearance:none;font:inherit;font-size:13px;color:var(--muted);background:var(--paper);border:0;border-radius:7px;padding:6px 22px 6px 8px}
+.platform-select select:hover{background:var(--input)}
+.platform-select svg{position:absolute;right:5px;width:14px;pointer-events:none;color:var(--muted)}
+.inbox-tools .mark-hub:disabled{opacity:.35}
+.inbox-list,.social-list,.social-settings{min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 10px;scrollbar-width:thin}
+.inbox-list,.social-list{flex:1}
+.inbox-entry{position:relative;border-radius:12px}
+.inbox-entry:hover,.social-jump:hover,.social-settings label:hover{background:var(--input)}
+.inbox-entry+.inbox-entry:before{content:"";position:absolute;height:1px;top:0;left:73px;right:15px;background:color-mix(in srgb,var(--line) 67%,transparent);pointer-events:none}
+.social-row,.social-jump{gap:15px;text-align:left;min-width:0;flex:1;padding:13px 14px;border-radius:12px}
+.conversation-row:disabled{opacity:1}
+.conversation-row:focus-visible{outline-offset:-2px}
+.conversation-row .sender{width:44px;height:44px}
+.conversation-copy{display:grid;min-width:0;flex:1;gap:3px}
+.conversation-heading,.conversation-snippet{display:flex;align-items:center;gap:10px;min-width:0}
+.conversation-heading strong{font-size:15px;font-weight:550;line-height:22px}
+.conversation-heading time,.conversation-heading small{flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.conversation-heading time{margin-left:auto}
+.conversation-snippet{color:var(--muted);font-size:13.5px;line-height:21px}
+.conversation-snippet b{margin-left:auto;flex:none;background:var(--action);color:white}
+.conversation-snippet b.earlier{background:var(--light);color:var(--blue);font-family:inherit}
+.unseen .conversation-heading strong{font-weight:720}
+.unseen .conversation-heading time{color:var(--blue)}
+.unseen .conversation-snippet{color:var(--ink)}
+.inbox-bottom{justify-content:space-between;flex:none;font-size:12px;color:var(--muted);padding:8px 19px;border-top:1px solid var(--line)}
+.inbox-bottom button,.thread-tools button,.external-link,.inbox-empty button{padding:6px 8px;gap:5px;font-size:13px;color:var(--blue);white-space:nowrap}
+.inbox-bottom button:hover,.thread-tools button:not(:disabled):hover,.external-link:hover,.inbox-empty button:hover{background:var(--light)}
+.inbox-bottom svg,.thread-tools svg,.external-link svg{width:15px;height:15px}
+.inbox-empty{height:100%;display:grid;place-content:center;justify-items:center;color:var(--muted);gap:12px}
+.inbox-empty svg{width:34px;height:34px;stroke-width:1.4}
+.inbox-empty strong{font-size:15px;font-weight:500}
+.thread-tools{padding:0 15px 10px;gap:4px}
+.thread-tools button{color:var(--muted)}
+.thread-tools button:last-child{margin-left:auto}
+.external-link{background:var(--light);padding-inline:10px}
+.inbox-message{display:flex;gap:13px;align-items:baseline;padding:10px;border-radius:9px;font-size:14px;line-height:1.65}
+.inbox-message.fresh{background:var(--halo);margin-block:3px}
+.inbox-message time{width:67px;flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.inbox-message.fresh time{color:var(--blue);font-weight:600}
+.inbox-message div{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;flex:1}
+.inbox-message small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.inbox-message .icon{align-self:center;width:24px;height:24px;color:var(--blue)}
+.inbox-message .icon svg{width:16px}
+.ig-identity{flex:none}
 .social-day{display:flex;align-items:center;gap:10px;position:sticky;top:-6px;z-index:1;padding:11px 10px 8px;background:var(--paper);color:var(--muted);font-size:12px;font-weight:600}
 .social-day::after{content:"";height:1px;flex:1;background:var(--line)}
-.social-item{display:flex;align-items:center;gap:2px;border-radius:11px;padding-right:5px;margin-bottom:4px}
 .ig-updates{display:flex;align-items:center;gap:5px;margin:-2px 0 7px 60px;padding:5px 9px;border-radius:7px;font-size:12px;color:var(--blue)}
 .ig-updates:hover{background:var(--hover)}
 .ig-updates svg{width:14px;height:14px}
 .ig-updates[aria-expanded=true] svg{transform:rotate(90deg)}
 .ig-updates small{font-size:inherit;font-weight:650}
-.social-item.gap{margin-top:13px;position:relative}
-.social-item.gap::before{position:absolute;content:"";top:-7px;left:12px;right:12px;height:1px;background:var(--line)}
-.social-copy time{font-variant-numeric:tabular-nums}
-.social-item.fresh{background:var(--halo)}
-.social-item .social-row{width:auto;min-width:0;flex:1;padding-right:6px}
-.social-item .social-row:disabled{opacity:1;cursor:default;background:transparent;transform:none}
 .social-rule{flex:none;gap:4px;padding:8px 6px;font-size:12px;color:var(--muted)}
 .social-rule svg{width:14px;height:14px}
 .social-rule:hover{color:var(--blue);background:var(--hover)}
@@ -467,11 +831,9 @@ onUnmounted(()=>{
 .social-icon.messenger{background:linear-gradient(45deg,#0572e8,#8252e5)}.social-icon.threads{background:#202124;border:1px solid #ffffff45}
 .social-copy{min-width:0;flex:1;display:grid;gap:1px}
 .social-copy>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.social-copy .line-message{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;color:var(--text);padding:2px 0}
 .social-copy strong{font-weight:600;font-size:14px}
 .social-copy span,.social-settings p{color:var(--muted);font-size:13px}
 .social-copy small,.social-settings small{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
-.social-foot,.social-state{padding:11px 18px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
 .social-state{color:var(--warning)}.social-list p{padding:42px 8px;text-align:center;color:var(--muted)}
 .social-settings label{gap:13px;padding:12px;cursor:pointer;border-radius:10px}
 .social-settings input{margin-left:auto;accent-color:var(--action);width:18px;height:18px}
@@ -502,8 +864,6 @@ onUnmounted(()=>{
 .peek-entry{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;margin-top:9px;border-top:1px solid var(--line);padding:9px 0 1px}
 .peek-entry time{font-variant-numeric:tabular-nums;margin-bottom:3px}
 .social-lines b{min-width:18px;padding:0 5px;border-radius:9px;background:var(--action);color:#fff;font:600 11px/18px "Segoe UI",sans-serif;text-align:center}
-.social-filter b{margin-left:5px;font-size:11px}
-.social-top h2{min-width:0}
 .source-note{padding:8px 18px 0;font-size:12px;color:var(--muted)}
 .ig-pending,.ig-manage{color:var(--blue)}
 .ig-recheck{display:flex;align-items:center;gap:10px;text-align:left}
@@ -518,16 +878,38 @@ onUnmounted(()=>{
 .ig-identity button:disabled{opacity:.5}
 .social-copy .source-count{font-size:11px}
 .social-open:hover{background:var(--hover)}
-.recent-pictures{display:flex;align-items:center;isolation:isolate;flex:none;margin-right:4px}
-.recent-pictures .sender{width:26px;height:26px;box-shadow:0 0 0 2px var(--paper)}
-.recent-pictures .sender+.sender{margin-left:-10px}
-.recent-pictures .sender :deep(i){display:none}
-@media(max-width:460px){.recent-pictures{display:none}}
+@media(max-width:510px){
+  .inbox-header{padding:13px 10px 7px;gap:5px}
+  .inbox-header:has(.return-list){gap:6px}
+  .inbox-search{width:45%;gap:5px;padding-inline:7px}
+  .inbox-tools{padding-inline:12px;gap:4px}
+  .inbox-tools nav{gap:13px}
+  .inbox-tools nav button{font-size:13px;gap:3px;white-space:nowrap}
+  .platform-select select{width:95px;font-size:12px}
+  .social-row{gap:12px;padding:12px 7px}
+  .inbox-entry+.inbox-entry:before{left:63px}
+  .inbox-bottom{padding-inline:13px}
+  .inbox-message{gap:9px;padding:9px 3px}
+  .inbox-message time{width:56px}
+  .thread-tools{padding-inline:6px}
+  .thread-tools button,.external-link{font-size:12px;gap:3px;padding-inline:5px}
+  .inbox-header .sender{width:32px;height:32px;margin-right:4px}
+  .heading-text small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:370px){
+  .inbox-search input::placeholder{font-size:11px}
+  .inbox-search{width:46%;padding-inline:4px;gap:3px}
+  .inbox-search svg{width:13px}
+  .inbox-tools nav{gap:8px}
+  .inbox-tools{padding-inline:8px}
+  .inbox-header .sender,.thread-tools svg{display:none}
+  .platform-select select{width:82px}
+  .inbox-bottom{padding-inline:8px}
+  .inbox-bottom button{padding-inline:2px}
+}
 .social-jump{flex:1;min-width:0}
 @media(max-width:500px){
   .social-rule{padding:10px 8px}
   .social-rule span{display:none}
-  .social-filter{gap:2px;padding-inline:10px}
-  .social-filter button{font-size:12px;padding:5px 7px}
 }
 </style>

@@ -55,7 +55,12 @@ sealed class SocialSignIn : Form {
     }
     async Task Open(){
         string folder=AppHome.Profile(source);
-        Directory.CreateDirectory(folder);
+        if(AppHome.Profiles.Shared(source)){
+            if(!Directory.Exists(Path.Combine(folder,"EBWebView","Default"))||AppHome.Profiles.InUse(source)){
+                address.Text="請先在 Relay 確認登入，關閉它的登入視窗後再試一次。";
+                return;
+            }
+        }else Directory.CreateDirectory(folder);
         var env=await CoreWebView2Environment.CreateAsync(null,folder);
         if(IsDisposed)return;
         var made=await env.CreateCoreWebView2ControllerAsync(page.Handle);

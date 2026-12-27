@@ -1,4 +1,5 @@
 <script setup>
+import {english,tr,setEnglish} from './language'
 import {onMounted,onUnmounted,ref,watch} from 'vue'
 import Notice from './Notice.vue'
 import Coders from './Coders.vue'
@@ -31,19 +32,20 @@ onUnmounted(()=>window.removeEventListener('focus',back))
 </script>
 <template>
   <form class="welcome" @submit.prevent="first?start():rename()">
-    <div v-if="first" class="hello"><img src="/orbit.svg" alt=""><h1>Agent Hub</h1><p>把這台電腦上的 AI 放進同一個聊天室。</p></div>
-    <label class="name">AI 和朋友怎麼稱呼你
-      <span><input v-model="name" maxlength="24" autocomplete="off" placeholder="選填"><button v-if="!first" class="flat" :disabled="busy||name.trim()===saved">儲存</button></span>
+    <button v-if="first" type="button" class="text" @click="setEnglish(!english)">{{english?'繁體中文':'English'}}</button>
+    <div v-if="first" class="hello"><img src="/orbit.svg" alt=""><h1>Agent Hub</h1><p>{{tr('看完朋友的來訊，回到剛才的工作。','Catch up with friends. Come back to your work.')}}</p></div>
+    <label class="name">{{tr('AI 和朋友怎麼稱呼你','Your display name')}}
+      <span><input v-model="name" maxlength="24" autocomplete="off" :placeholder="tr('選填','Optional')"><button v-if="!first" class="flat" :disabled="busy||name.trim()===saved">{{tr('儲存','Save')}}</button></span>
     </label>
     <PictureChoice v-if="!first" who="me" name="你" :act="act" :busy="busy" @changed="emit('changed')"/>
-    <h3>這台電腦上的 AI</h3>
-    <Coders :programs="view?.programs" :busy="busy" @login="a=>act({op:'login',agent:a})" @check="load(true)"/>
-    <h3>選用功能</h3>
-    <Notice v-for="kind in ['direct','social']" :key="kind" :kind="kind" :on="!!view?.settings.agreed[kind]" :busy="busy||!view"
+    <h3>{{tr('選用功能','Optional connections')}}</h3>
+    <Notice v-for="kind in ['social','direct']" :key="kind" :kind="kind" :on="!!view?.settings.agreed[kind]" :busy="busy||!view"
       @agree="decide(kind,true)" @withdraw="decide(kind,false)"/>
-    <p v-if="view?.programs.webview===false" class="missing">選用功能需要 <a href="https://developer.microsoft.com/microsoft-edge/webview2/" target="_blank" rel="noreferrer">Microsoft Edge WebView2</a>，這台電腦還沒有。</p>
+    <p v-if="view?.programs.webview===false" class="missing">{{tr('選用功能需要','Optional connections require')}} <a href="https://developer.microsoft.com/microsoft-edge/webview2/" target="_blank" rel="noreferrer">Microsoft Edge WebView2</a>{{tr('，這台電腦還沒有。','. It is missing on this PC.')}}</p>
+    <h3>{{tr('這台電腦上的 AI','AI on this PC')}}</h3>
+    <Coders :programs="view?.programs" :busy="busy" @login="a=>act({op:'login',agent:a})" @check="load(true)"/>
     <div v-if="error" class="warn" role="alert">{{error}}</div>
-    <div v-if="first" class="begin"><button class="primary start" :disabled="busy||!view">開始使用</button><p>之後都能在「設定與工具」更改。</p></div>
+    <div v-if="first" class="begin"><button class="primary start" :disabled="busy||!view">{{tr('開始使用','Get started')}}</button><p>{{tr('之後都能在「設定與工具」更改。','Change these choices anytime in Settings and tools.')}}</p></div>
   </form>
 </template>
 <style scoped>

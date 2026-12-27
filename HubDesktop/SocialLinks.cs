@@ -67,7 +67,7 @@ sealed partial class SocialNotifications {
             exact=SocialLinks.Known(item.source,item.threadKey)};
     }
     internal string NewestUnread(string source){
-        var item=rows.Where(x=>x.source==source&&x.unread&&x.ignored==null&&!x.listOnly).OrderByDescending(x=>x.at).FirstOrDefault();
+        var item=rows.Where(x=>x.source==source&&x.unread&&!x.muted&&x.ignored==null&&!x.listOnly).OrderByDescending(x=>x.at).FirstOrDefault();
         return item==null?null:item.key;
     }
     string lastOpen;

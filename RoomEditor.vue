@@ -2,9 +2,10 @@
 import {computed,ref} from 'vue'
 import {Archive,Trash2,Check,ChevronDown} from 'lucide-vue-next'
 import Face from './Face.vue'
-const props=defineProps({model:Object,catalog:Object,tools:Object,blocked:Object,sections:Array,busy:Boolean,models:Object,
-  claudeModels:Object,claudeLoading:Boolean,claudeError:String,online:Boolean})
-const emit=defineEmits(['submit','close','retry','trash'])
+import {toolGroups} from './toolGroups'
+const props=defineProps({model:Object,catalog:Object,tools:Object,capabilities:Object,blocked:Object,sections:Array,busy:Boolean,models:Object,
+  claudeModels:Object,claudeLoading:Boolean,claudeError:String,online:Boolean,templates:Array})
+const emit=defineEmits(['use','submit','close','retry','trash'])
 const f=props.model
 const expanded=ref('')
 const capacity=ref(0)
@@ -25,17 +26,27 @@ function toggle(id){
   else{f.policy[id]=[];expanded.value=id}
 }
 function submit(archive=false){emit('submit',{archive,capacity:archive?0:capacity.value||0})}
+const answering=computed(()=>['codex','claude','neon'].filter(a=>f.policy[a])),relayed=computed(()=>['dot','duet','muse'].filter(a=>f.policy[a]))
+const list=ids=>ids.map(a=>props.catalog[a].name).join('、')
 const order=['codex','claude','neon','dot','duet','muse']
 const neonLabels={low:'Low',medium:'Medium',high:'High',xhigh:'XHigh'}
 const about={neon:'Gemini 4 Neon',dot:'ChatGPT',duet:'Claude',muse:'Meta'}
-function toolName(k,a){return k==='images'?(a==='codex'?'圖片辨識':'圖片 OCR'):props.tools[k]}
+const groups=a=>toolGroups(props.catalog[a].allowed.filter(k=>!props.capabilities?.[k]?.asks),props.capabilities,props.tools)
+const chosen=a=>toolGroups(f.policy[a],props.capabilities,props.tools).length
+const has=(a,g)=>g.keys.every(k=>f.policy[a].includes(k)),barred=(a,g)=>g.keys.some(k=>props.blocked?.[a]?.includes(k))
+function pick(a,g){const rest=f.policy[a].filter(k=>!g.keys.includes(k));f.policy[a]=has(a,g)?rest:[...rest,...g.keys]}
+function toolName(g,a){return g.id==='images'?(a==='codex'?'圖片辨識':'圖片 OCR'):g.title}
 </script>
 <template>
 <form class="room-editor" @submit.prevent="submit()">
   <p v-if="f.fork" class="callout">會帶入 {{f.fork.ids.length}} 則訊息的文字。</p>
+  <div v-if="templates?.length&&!f.room&&!f.fork&&!f.template" class="starts" role="group" aria-label="從範本開始">
+    <button type="button" :aria-pressed="!f.from" @click="emit('use',null)">空白</button>
+    <button v-for="t in templates" :key="t.id" type="button" :aria-pressed="f.from===t.id" @click="emit('use',t)">{{t.name}}</button>
+  </div>
   <div class="fields">
     <label>名稱<input maxlength="36" v-model="f.name" placeholder="週末讀書會" required></label>
-    <label>分類<select v-model="f.section"><option v-for="s in sections" :key="s.id" :value="s.id">{{s.name}}</option></select></label>
+    <label v-if="!f.template">分類<select v-model="f.section"><option v-for="s in sections" :key="s.id" :value="s.id">{{s.name}}</option></select></label>
   </div>
   <div class="agents-heading"><b>Agent</b></div>
   <div class="agent-card" v-for="a in order" :key="a" :class="{enabled:!!f.policy[a]}">
@@ -45,7 +56,7 @@ function toolName(k,a){return k==='images'?(a==='codex'?'圖片辨識':'圖片 O
         <i><Check v-if="f.policy[a]"/></i>
       </button>
       <button v-if="f.policy[a]" type="button" class="perm" :title="catalog[a].name+' 權限'" :aria-expanded="expanded===a" @click="expanded=expanded===a?'':a">
-        {{f.policy[a].length?f.policy[a].length+' 項工具':'工具'}}<ChevronDown/>
+        {{f.policy[a].length?chosen(a)+' 項工具':'工具'}}<ChevronDown/>
       </button>
     </div>
     <div v-if="a==='neon'&&f.policy.neon" class="grants fields">
@@ -55,8 +66,8 @@ function toolName(k,a){return k==='images'?(a==='codex'?'圖片辨識':'圖片 O
     </div>
     <div v-if="f.policy[a]&&expanded===a" class="grants">
       <div class="grant-list">
-        <label v-for="k in catalog[a].allowed" :key="k" :class="{selected:f.policy[a].includes(k)}">
-          <input type="checkbox" :disabled="blocked?.[a]?.includes(k)" :value="k" v-model="f.policy[a]" :aria-label="catalog[a].name+' '+toolName(k,a)">{{toolName(k,a)}}{{blocked?.[a]?.includes(k)?'（禁止）':''}}
+        <label v-for="g in groups(a)" :key="g.id" :class="{selected:has(a,g)}">
+          <input type="checkbox" :disabled="barred(a,g)" :checked="has(a,g)" :aria-label="catalog[a].name+' '+toolName(g,a)" @change="pick(a,g)">{{toolName(g,a)}}{{barred(a,g)?'（禁止）':''}}
         </label>
       </div>
       <small v-if="['codex','claude','neon'].includes(a)">勾選的可以直接用，其他的會先問你。</small>
@@ -80,16 +91,20 @@ function toolName(k,a){return k==='images'?(a==='codex'?'圖片辨識':'圖片 O
     <small v-else-if="claudeError" role="alert">{{claudeError}} <button type="button" class="flat" @click="emit('retry')">重試</button></small>
     <small v-else-if="f.claudeModel==='default'&&claudeModels?.default">目前是 {{claudeLabel(claudeModels.default.resolved)}}</small>
   </section>
-  <label v-if="online&&!f.archived" class="friends">邀請朋友
+  <label v-if="answering.length" class="role">回答方式
+    <textarea v-model="f.role" rows="2" maxlength="600" placeholder="選填，例如：你是英文老師，先指出錯誤，再給改寫。"></textarea>
+    <small v-if="relayed.length">只有 {{list(answering)}} 會照做，{{list(relayed)}} 用原本的對話回答。</small>
+  </label>
+  <label v-if="online&&!f.archived&&!f.template" class="friends">邀請朋友
     <select v-model.number="capacity"><option :value="0">先不邀請</option><option v-for="n in 24" :key="n" :value="n">{{n}} 人</option></select>
   </label>
-  <p v-if="f.room">換模型、Agent 或工具會讓 Agent 重新開始對話，還沒送出的提問可能會略過。聊天紀錄會保留。</p>
+  <p v-if="f.room">換模型、Agent、工具或回答方式會讓 Agent 重新開始對話，還沒送出的提問可能會略過。聊天紀錄會保留。</p>
   <div class="actions">
     <button type="button" v-if="f.room&&!f.archived" class="flat" :disabled="busy" @click="archiving?submit(true):archiving=true"><Archive/>{{archiving?'確定封存？邀請會失效':'封存'}}</button>
     <button v-if="f.room" type="button" class="icon trash-room" title="刪除聊天室" aria-label="刪除聊天室" :disabled="busy" @click="emit('trash')"><Trash2/></button>
     <span class="push"></span>
     <button type="button" class="flat" @click="emit('close')">取消</button>
-    <button class="primary" :disabled="busy||!f.name.trim()">{{f.archived?'還原':f.room?'儲存':'建立'}}</button>
+    <button class="primary" :disabled="busy||!f.name.trim()">{{f.archived?'還原':f.room||f.template?'儲存':'建立'}}</button>
   </div>
 </form>
 </template>
@@ -101,6 +116,10 @@ function toolName(k,a){return k==='images'?(a==='codex'?'圖片辨識':'圖片 O
 .claude-choice{margin-top:14px}.claude-choice small{display:block;margin:5px 0;line-height:1.55}
 .fields{align-items:flex-start;gap:12px}
 .fields label{min-width:0;flex:1}.fields label:first-child{flex:1.6}.fields select,.fields input{height:42px}
+.starts{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 16px}
+.starts button{max-width:100%;padding:7px 13px;border-radius:18px;font-size:13px;background:var(--input);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.starts button[aria-pressed=true]{background:var(--light);color:var(--blue);font-weight:600;box-shadow:inset 0 0 0 1px var(--focus)}
+.role{display:block;margin-top:16px}.role textarea{display:block;scroll-margin-bottom:96px;width:100%;margin-top:6px;padding:9px 11px;resize:vertical;font:inherit;font-weight:400;line-height:1.55}.role small{display:block;margin-top:5px;font-weight:400}
 .friends{display:block;margin-top:16px}.friends select{height:42px}
 .agents-heading{justify-content:space-between;margin:19px 0 10px;font-size:14px}
 .agent-card{border-radius:13px;border:1px solid var(--line);margin:6px 0}

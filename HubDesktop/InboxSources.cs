@@ -408,6 +408,7 @@ sealed class InboxSources : IDisposable {
     int lineMisses;
     volatile int stopVersion;
     readonly HashSet<string> held=new HashSet<string>();
+    readonly HashSet<string> relayBusy=new HashSet<string>();
     Task<LineAvatarSweep.Result> scanning;
     internal InboxSources(SocialNotifications target,Action<bool> output){
         feed=target;emit=output;
@@ -432,6 +433,16 @@ sealed class InboxSources : IDisposable {
     internal void Poll(){
         foreach(var source in SocialNotifications.Sources){
             if(held.Contains(source))continue;
+            if(source!="line"&&!disposed&&feed.Enabled(source)){
+                if(AppHome.Profiles.InUse(source)){
+                    if(relayBusy.Add(source)){
+                        Reset(source);
+                        feed.Accept(source,InboxPage.Failed("signingIn"),line,emit);
+                    }
+                    continue;
+                }
+                if(relayBusy.Remove(source))Reset(source);
+            }
             if(disposed||!feed.Enabled(source)||stopped.Contains(source)||!inProgress.Add(source))continue;
             Read(source);
         }

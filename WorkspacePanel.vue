@@ -1,7 +1,7 @@
 <script setup>
 import {ref,computed,watch,nextTick} from 'vue'
 import {X,Check,PanelsTopLeft,Bookmark,Pin,GitBranch,MessagesSquare,Files,Bell,Activity,LayoutTemplate,Link2,ArrowUpRight,ChevronLeft,ChevronRight,
- Settings2,AtSign,Users,Wrench,Gauge,Plug,FolderTree,ListChecks,Trash2,Volume2,VolumeX,CircleHelp,Forward,Columns2,Archive,RotateCcw,Pencil,Reply,Copy,ListTodo,Contact,Cable,Orbit} from 'lucide-vue-next'
+ Settings2,AtSign,Users,Wrench,Gauge,Plug,FolderTree,ListChecks,Trash2,Volume2,VolumeX,CircleHelp,Forward,Columns2,Archive,RotateCcw,Pencil,Reply,Copy,ListTodo,Contact,Cable,Orbit,PanelTop,Smartphone,UserPlus} from 'lucide-vue-next'
 import Face from './Face.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
 import ChannelMode from './ChannelMode.vue'
@@ -9,28 +9,31 @@ import RichMessage from './RichMessage.vue'
 import SharedFile from './SharedFile.vue'
 import {sizeLabel} from './files'
 import {stateText as states} from './daily'
+import {doorNote} from './outside'
 const p=defineProps({designTarget:String,community:Boolean,social:Object,view:String,room:Object,rooms:Array,source:Object,history:Array,meta:Object,tools:Object,names:Function,api:Function,
-  agents:Object,status:Function,extras:Function,facts:Function,templates:Array,failed:Object,error:String,trash:Number,online:Boolean})
-const emit=defineEmits(['close','go','open','refresh','prepare','fork','template','removeTemplate','settings','archive','sound'])
+  agents:Object,status:Function,extras:Function,facts:Function,templates:Array,failed:Object,error:String,trash:Number,online:Boolean,outside:Object,removeTemplate:Function})
+const emit=defineEmits(['close','go','open','refresh','prepare','fork','template','editTemplate','settings','archive','sound'])
 const page=ref(p.view),loading=ref(false),err=ref(''),info=ref(''),marks=ref(p.source?.folder||'收藏')
 const titles={home:'設定與工具',inbox:'待處理',health:'Agent 狀態',saved:'收藏',files:'檔案',pinned:'釘選的訊息',actions:'更多',find:'搜尋',forward:'轉傳與分支',thread:'討論串',compare:'比較回答',edit:'編輯訊息',erase:'刪除訊息',templates:'聊天室範本',tree:'對話分支',channel:'管理頻道',removeChannel:'永久刪除頻道',notify:'通知'}
 const icons={回覆:Reply,複製文字:Copy,轉成任務:ListTodo}
 const open=(label,icon,key,more={})=>({label,icon,run:()=>visit(key),...more})
 const setup=(label,icon,key,more={})=>({label,icon,run:()=>emit('settings',key),...more})
+// What starts programs or opens doors on the computer is not in the menu of the phone.
 const home=computed(()=>[
-  [...(p.designTarget?[setup('自由排版',PanelsTopLeft,'layout',{note:p.designTarget})]:[]),setup('Agent 快捷',Orbit,'shortcuts'),setup('稱呼與授權',Settings2,'profile')],
-  [open('收藏',Bookmark,'saved'),open('檔案',Files,'files'),open('對話分支',GitBranch,'tree'),...(p.community?[setup('好友與私訊',Contact,'friends')]:[])],
-  [open('Agent 狀態',Activity,'health'),setup('Agent 連線',Plug,'dot'),...(p.community?[setup('模型與連接器',Cable,'providers')]:[]),setup('工具權限',Wrench,'center')],
-  [setup('分類與置頂',FolderTree,'organize'),open('聊天室範本',LayoutTemplate,'templates'),setup('批次刪除',ListChecks,'trash'),setup('垃圾桶',Trash2,'bin',{note:p.trash?p.trash+' 個':''})],
-  [{label:'提示音',icon:p.meta.sound?Volume2:VolumeX,note:p.meta.sound?'開':'關',toggle:true,run:()=>emit('sound')}]
-])
+  ['介面',...(p.designTarget?[setup('自由排版',PanelsTopLeft,'layout',{note:p.designTarget})]:[]),setup('Agent 快捷',Orbit,'shortcuts'),...(p.community?[setup('稱呼與授權',Settings2,'profile'),setup('頁面',PanelTop,'pages')]:[])],
+  ['訊息與檔案',open('收藏',Bookmark,'saved'),open('檔案',Files,'files'),open('對話分支',GitBranch,'tree'),...(p.community?[setup('好友與私訊',Contact,'friends')]:[])],
+  ['AI 與工具',open('Agent 狀態',Activity,'health'),setup('Agent 連線',Plug,'dot'),...(p.community?[setup('模型與連接器',Cable,'providers')]:[]),setup('工具',Wrench,'center')],
+  ['聊天室管理',setup('分類與置頂',FolderTree,'organize'),open('聊天室範本',LayoutTemplate,'templates'),setup('批次刪除',ListChecks,'trash'),setup('垃圾桶',Trash2,'bin',{note:p.trash?p.trash+' 個':''})],
+  ...(p.community?[['手機與朋友',setup('手機',Smartphone,'phone',{note:doorNote(p.outside?.phone)}),setup('邀請朋友',UserPlus,'guests',{note:doorNote(p.outside?.guests)})]]:[]),
+  ['通知',{label:'提示音',icon:p.meta.sound?Volume2:VolumeX,note:p.meta.sound?'開':'關',toggle:true,run:()=>emit('sound')}]
+].map(([name,...items])=>({name,items})))
 // 聊天室選單只列這個聊天室用得到的項目。
 const local=computed(()=>{
   const r=p.room,first=r.kind==='dm'?[setup('連線設定',Plug,r.id)]:
     r.kind==='channel'?[open('管理頻道',Settings2,'channel'),setup('使用方式',CircleHelp,'channelInfo')]:
-    [setup('管理聊天室',Settings2,'edit'),...(r.archived||!p.online?[]:[setup('成員與邀請',Users,'visitors'),setup('@ 權限',AtSign,'permissions')]),setup('工具權限',Wrench,'center'),
+    [setup('管理聊天室',Settings2,'edit'),...(r.archived||!p.online?[]:[setup('成員與邀請',Users,'visitors'),setup('@ 權限',AtSign,'permissions')]),setup('工具',Wrench,'center'),
      ...(r.members.some(a=>['codex','claude','neon'].includes(a))?[setup('工作階段與用量',Gauge,'usage')]:[])]
-  return [first,[open('檔案',Files,'files'),open('釘選的訊息',Pin,'pinned'),open('通知',Bell,'notify',{note:r.mute===-1||r.mute>Date.now()?'已靜音':r.mute===-2?'只有 @你':''})]]
+  return [first,[open('檔案',Files,'files'),open('釘選的訊息',Pin,'pinned'),open('通知',Bell,'notify',{note:r.mute===-1||r.mute>Date.now()?'已靜音':r.mute===-2?'只有 @你':''})]].map(items=>({items}))
 })
 const muted=computed(()=>p.room.mute===-1||p.room.mute===-2?p.room.mute:p.room.mute>Date.now()?null:0)
 const messages=ref([]),more=ref(false),query=ref(''),scope=ref(['files','pinned'].includes(p.view)?p.room?.id||'':''),by=ref(''),from=ref(''),until=ref(''),withFile=ref(false)
@@ -62,6 +65,7 @@ const tree=computed(()=>{
   }
   show('',0);return nodes
 })
+const dropping=ref('')
 const taskLabels={tool:'工具申請',approve:'朋友提問',review:'等你決定要不要分享',issue:'需要檢查'}
 const localTime=v=>new Date(v+'T00:00:00').getTime()
 const available=computed(()=>p.rooms.filter(r=>r.kind!=='demo'))
@@ -158,10 +162,10 @@ function fork(){emit('fork',{room:p.room.id,ids:selection.value.map(m=>m.id)})}
  <div class="note" v-if="err||error" role="alert">{{err||error}}</div><div class="note ok" v-if="info" role="status">{{info}}</div>
  <fieldset :disabled="loading">
  <template v-if="page==='home'||page==='room'">
-  <div v-for="(group,index) in page==='home'?home:local" :key="group[0].label" class="menu">
-   <h3 v-if="page==='home'">{{['介面','訊息與檔案','AI 與工具','聊天室管理','通知'][index]}}</h3>
+  <div v-for="(group,index) in page==='home'?home:local" :key="group.items[0].label" class="menu">
+   <h3 v-if="group.name">{{group.name}}</h3>
    <div v-if="page==='home'&&!index" class="look"><span>外觀</span><ThemeSwitch inline/></div>
-   <button v-for="x in group" :key="x.label" @click="x.run()"><component :is="x.icon"/><span>{{x.label}}</span><b v-if="x.count">{{x.count}}</b><small v-if="x.note">{{x.note}}</small><ChevronRight v-if="!x.toggle"/></button>
+   <button v-for="x in group.items" :key="x.label" @click="x.run()"><component :is="x.icon"/><span>{{x.label}}</span><b v-if="x.count">{{x.count}}</b><small v-if="x.note">{{x.note}}</small><ChevronRight v-if="!x.toggle"/></button>
   </div>
   <p v-if="page==='home'">附件已用 {{sizeLabel(meta.storage)}}，上限 2 GB。</p>
  </template>
@@ -196,9 +200,11 @@ function fork(){emit('fork',{room:p.room.id,ids:selection.value.map(m=>m.id)})}
    <p>靜音時仍會累計未讀和待處理。</p>
  </template>
  <template v-else-if="page==='templates'">
-   <p>範本會記住 Agent、工具權限和模型，不含朋友和對話。</p>
-   <div v-for="(t,i) in templates" :key="t.name" class="task"><button class="line" @click="emit('template',t)"><span>{{t.name}}<small>{{Object.keys(t.policy).map(names).join('、')||'沒有 Agent'}}</small></span><ChevronRight/></button><button class="flat" @click="emit('removeTemplate',i)">移除</button></div>
-   <button v-if="room?.kind==='group'" class="primary" @click="emit('template',null)">把「{{room.name}}」存成範本</button>
+   <p>範本會記住 Agent、工具權限、模型和回答方式，不含朋友和對話。</p>
+   <div v-for="t in templates" :key="t.id" class="task"><button class="line" :title="'用「'+t.name+'」新增聊天室'" @click="emit('template',t)"><span>{{t.name}}<small>{{Object.keys(t.policy).map(names).join('、')||'沒有 Agent'}}{{t.role?'，有回答方式':''}}</small></span><ChevronRight/></button>
+    <button class="icon" :title="'編輯 '+t.name" :aria-label="'編輯 '+t.name" @click="emit('editTemplate',t)"><Pencil/></button>
+    <button class="flat" @click="dropping===t.id?(dropping='',removeTemplate(t)):dropping=t.id">{{dropping===t.id?'確定移除？':'移除'}}</button></div>
+   <div class="actions templates-new"><button class="primary" @click="emit('editTemplate',null)">新增範本</button><button v-if="room?.kind==='group'" class="flat" @click="emit('editTemplate',null,room)">把「{{room.name}}」存成範本</button></div>
  </template>
  <template v-else-if="page==='tree'">
   <p v-if="!tree.some(n=>n.level)" class="none">還沒有分支。在訊息的「更多」選「建立分支」就能開一個。</p>

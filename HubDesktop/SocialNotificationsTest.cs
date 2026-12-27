@@ -17,6 +17,70 @@ static class SocialNotificationsTest {
         var packet=j.Deserialize<System.Collections.Generic.Dictionary<string,object>>(j.Serialize(f.Packet(false)));
         return j.ConvertToType<SocialItem[]>(packet["items"]);
     }
+    static void CheckInboxChoices(string folder){
+        var feed=new SocialNotifications(folder);
+        var clock=DateTimeOffset.UtcNow.AddMinutes(1);
+        long when=clock.AddMinutes(45).ToUnixTimeMilliseconds();
+        var id=NotificationHistory.Key(new InboxRow{id="/messages/t/777"});
+        Func<string,int,SocialItem> make=(source,n)=>{
+            var entry=SocialNotifications.Item(source,(uint)n,clock.AddSeconds(n),new[]{"Same title","fixture "+n});
+            entry.threadKey=id;
+            return entry;
+        };
+        Func<SocialItem,bool> live=item=>{
+            var batch=new SocialNotifications.Snapshot();
+            batch.items.Add(item);return feed.Apply(batch);
+        };
+        var m=make("messenger",1);
+        Check(live(m)&&feed.Command("pin:"+m.key)&&feed.Command("mute:"+m.key));
+        Check(feed.Command("remind:"+m.key+":"+when));
+        foreach(var bad in new[]{"mute:missing","pin:"+m.key+":1","remind:"+m.key,
+            "remind:"+m.key+":-1","remind:"+m.key+":253402300800000","remind:"+m.key+":1:2",
+            "remind:"+m.key+": 1","remind:"+m.key+":1\0","remind:"+m.key+":x"})Check(!feed.Command(bad));
+        var second=make("messenger",2);second.key="inbox-"+Guid.NewGuid().ToString("N");
+        Check(!live(second)&&feed.Unread==2&&feed.UnreadFor("messenger")==2&&feed.AudibleUnreadFor("messenger")==0);
+        Check(feed.NewMessengerAlertCount()==0&&feed.NewestUnread("messenger")==null);
+        var socialJson=new JavaScriptSerializer().Serialize(feed.Packet(true,true));
+        Check(socialJson.Contains("\"arrival\":null")&&socialJson.Contains("\"pop\":false")&&!socialJson.Contains(id));
+        Check(live(make("threads",3))&&!Notices(feed).Single(x=>x.source=="threads").muted);
+        var other=make("messenger",4);other.threadKey=NotificationHistory.Key(new InboxRow{id="different"});
+        other.key="inbox-"+Guid.NewGuid().ToString("N");
+        var later=make("messenger",5);later.key="inbox-"+Guid.NewGuid().ToString("N");
+        var mixed=new SocialNotifications.Snapshot();mixed.items.Add(later);mixed.items.Add(other);
+        Check(feed.Apply(mixed)&&feed.NewMessengerAlertCount()==1&&feed.Unread==5&&feed.NewestUnread("messenger")==other.key);
+        Check(new JavaScriptSerializer().Serialize(feed.Packet(true,true)).Contains("\"arrival\":\""+other.key+"\""));
+        feed=new SocialNotifications(folder);
+        Check(Notices(feed).Count(x=>x.pinned&&x.muted&&x.remindAt==when)==3&&feed.Unread==5);
+        Check(feed.Command("read:"+m.key)&&feed.Command("remind:"+later.key+":1"));
+        Check(Notices(new SocialNotifications(folder)).Count(x=>x.remindAt==1)==3);
+        Check(feed.Command("remind:"+m.key+":0")&&feed.Command("pin:"+second.key)&&feed.Command("mute:"+later.key));
+        Check(Notices(new SocialNotifications(folder)).All(x=>!x.pinned&&!x.muted&&x.remindAt==0));
+        var one=make("line",1);one.threadKey=null;
+        var two=make("line",2);two.threadKey=null;
+        Check(live(one)&&feed.Command("mute:"+one.key)&&live(two));
+        Check(Notices(new SocialNotifications(folder)).Single(x=>x.muted).key==one.key);
+        var loose=make("instagram",5);loose.threadKey=null;
+        Check(live(loose)&&feed.Command("mute:"+loose.key));
+        var identified=make("instagram",5);
+        identified.igRoute=true;identified.igRecipient=NotificationHistory.InstagramAccount("1234567");
+        Check(!live(identified));
+        var peer=make("instagram",6);peer.igRoute=true;peer.igRecipient=identified.igRecipient;
+        Check(!live(peer)&&Notices(new SocialNotifications(folder)).Count(x=>x.source=="instagram"&&x.muted)==2);
+        var a=make("instagram",7);a.igRoute=true;a.igRecipient=NotificationHistory.InstagramAccount("1234567");
+        var b=make("instagram",8);b.igRoute=true;b.igRecipient=NotificationHistory.InstagramAccount("2345678");
+        Check(!live(a)&&feed.Command("pin:"+a.key)&&live(b));
+        var saved=Notices(new SocialNotifications(folder));
+        Check(saved.Count(x=>x.pinned)==3&&!saved.Single(x=>x.key==b.key).muted&&!saved.Single(x=>x.key==b.key).pinned);
+        Check(!new JavaScriptSerializer().Serialize(feed.Packet(false)).Contains(a.igRecipient));
+        var history=new NotificationHistory(folder);
+        Check(!Encoding.UTF8.GetString(File.ReadAllBytes(history.FileFor("instagram"))).Contains("pinned"));
+        Check(feed.Command("toggle:instagram")&&!File.Exists(history.FileFor("instagram"))&&!feed.Command("pin:"+a.key));
+        Check(feed.Command("toggle:instagram")&&live(make("instagram",9)));
+        Check(!Notices(new SocialNotifications(folder)).Any(x=>x.pinned));
+        foreach(var source in SocialNotifications.Sources)history.Clear(source);
+        File.Delete(Path.Combine(folder,"social-disabled.txt"));Directory.Delete(folder);
+        Console.WriteLine("PASS inbox choices encrypted per origin, recipient, thread or receipt; mute keeps unread and isolates a mixed arrival; due reminders survive restart and source cleanup");
+    }
     static void CheckOwnerChoice(string folder){
         // A new copy reads nothing until the owner switches a source on, and keeps that choice.
         Directory.CreateDirectory(folder);
@@ -46,6 +110,138 @@ static class SocialNotificationsTest {
         foreach(var source in SocialNotifications.Sources)new NotificationHistory(folder).Clear(source);
         File.Delete(Path.Combine(folder,"social-disabled.txt"));
         Directory.Delete(folder,true);
+    }
+    static void CheckProfiles(string folder){
+        Check(SocialBadges.Styles(folder)=="");
+        var badges=Directory.CreateDirectory(Path.Combine(folder,"badges")).FullName;
+        using(var square=new Bitmap(32,32))square.Save(Path.Combine(badges,"line.png"),ImageFormat.Png);
+        using(var wide=new Bitmap(32,16))wide.Save(Path.Combine(badges,"threads.png"),ImageFormat.Png);
+        File.WriteAllText(Path.Combine(badges,"messenger.png"),"bad image");
+        string style=SocialBadges.Styles(folder);
+        Check(style.Contains(".sender.line>i::after")&&style.Contains("data:image/png;base64,")&&
+              !style.Contains("messenger")&&!style.Contains("threads")&&!style.Contains("instagram")&&!style.Contains(folder));
+        Console.WriteLine("PASS local badge PNG, absent and invalid artwork fallback, no image path in CSS");
+        var local=Directory.CreateDirectory(Path.Combine(folder,"own")).FullName;
+        var relay=Path.Combine(folder,"relay");
+        var profiles=new SocialProfiles(local,relay);
+        foreach(var name in new[]{"Messenger","Threads","Instagram"}){
+            string source=name.ToLowerInvariant(),own=Path.Combine(local,name);
+            string other=Path.Combine(source=="messenger"?relay:Path.Combine(relay,"Meta"),name,"WebView");
+            Directory.CreateDirectory(Path.Combine(other,"EBWebView","Default"));
+            string sentinel=Path.Combine(other,"keep");
+            File.WriteAllText(sentinel,"fixture");
+            Check(!profiles.Shared(source)&&profiles.Folder(source)==own);
+            File.WriteAllText(Path.Combine(local,name+".use-relay"),"");
+            Check(profiles.Shared(source)&&profiles.Folder(source)==other);
+            profiles.Forget(source);
+            Check(File.Exists(sentinel)&&!profiles.Shared(source)&&profiles.Folder(source)==own);
+            Directory.CreateDirectory(own);
+            profiles.Forget(source);
+            Check(!Directory.Exists(own)&&File.Exists(sentinel));
+        }
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS independent profiles, explicit Relay opt-in and disconnect without deleting Relay");
+    }
+    static void CheckInboxPhotos(string folder,string first,string fresh){
+        foreach(string source in new[]{"threads","messenger"}){
+            var dir=Path.Combine(folder,source);
+            var feed=new SocialNotifications(dir);
+            var changes=new InboxChanges();
+            var row=new InboxRow{id="/messages/t/123",title="Sam",preview="example",incoming=true,timestamp="ago:7200"};
+            var page=new InboxPage{state="ready",rows=new List<InboxRow>{row}};
+            Action poll=()=>feed.Accept(source,page,changes,p=>Check(!p));
+            poll();poll();
+            var item=Notices(feed).Single();
+            Check(item.avatar==null&&item.listOnly);
+            var wrong=new InboxRow{id="/messages/t/124",title=row.title,preview="other",Avatar=fresh};
+            page.rows.Add(wrong);poll();Check(Notices(feed).Single().avatar==null);
+            wrong.id=row.id;poll();Check(Notices(feed).Single().avatar==null);
+            page.rows.Remove(wrong);
+            row.Avatar=first;poll();
+            var file=Path.Combine(dir,source+"-preview-photos.bin");
+            Check(Notices(feed).Single().avatar==first&&File.Exists(file));
+            var encrypted=File.ReadAllBytes(file);
+            Check(!Encoding.UTF8.GetString(encrypted).Contains("data:image"));
+            var mismatch=new SocialItem{key=item.key,source=source,threadKey=NotificationHistory.Key(new InboxRow{id="other"})};
+            new PreviewPhotos(dir,source).Restore(new[]{mismatch});
+            Check(mismatch.avatar==null);
+            feed=new SocialNotifications(dir);changes=new InboxChanges();
+            Check(Notices(feed).Single().avatar==first&&feed.Unread==0);
+            poll();Check(encrypted.SequenceEqual(File.ReadAllBytes(file)));
+            row.Avatar=null;row.preview="later";row.timestamp="ago:60";poll();poll();
+            Check(Notices(feed).Single().preview=="later"&&Notices(new SocialNotifications(dir)).Single().avatar==first);
+            row.unread=true;row.count=1;changes=new InboxChanges();poll();poll();
+            Check(!Notices(feed).Single().listOnly&&Notices(new SocialNotifications(dir)).Single().avatar==first);
+            row.Avatar=fresh;poll();
+            Check(Notices(new SocialNotifications(dir)).Single().avatar==fresh&&feed.Unread==0);
+            Check(feed.Command("toggle:"+source)&&!File.Exists(file));
+            Check(feed.Command("toggle:"+source)&&Notices(new SocialNotifications(dir)).Length==0);
+        }
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS Threads and Messenger late photos, duplicate IDs, exact encrypted restore, change and revocation");
+    }
+    static void CheckInstagramPhotos(string folder,string first,string fresh){
+        var owner=NotificationHistory.InstagramAccount("123456");
+        var other=NotificationHistory.InstagramAccount("234567");
+        var r=new InboxRow{id="/direct/t/68342",title="Sam",preview="hello",incoming=true,timestamp="ago:7200"};
+        var page=new InboxPage{state="ready",ViewerKey=owner,rows=new List<InboxRow>{r}};
+        var changes=new InboxChanges();
+        var feed=new SocialNotifications(folder);
+        var anchor=SocialNotifications.Item("instagram",51,DateTimeOffset.UtcNow.AddDays(-2),new[]{"Instagram","receipt"});
+        anchor.igRoute=true;anchor.igRecipient=owner;
+        anchor.threadKey=NotificationHistory.Key(new InboxRow{id="/direct/t/99999"});
+        var batch=new SocialNotifications.Snapshot();batch.items.Add(anchor);
+        Check(!feed.Apply(batch));
+        Action tick=()=>feed.Accept("instagram",page,changes,p=>Check(!p));
+        Func<SocialNotifications,SocialItem> row=f=>Notices(f).Single(i=>i.title=="Sam");
+        tick();tick();
+        string file=Path.Combine(folder,"instagram-preview-photos.bin");
+        Check(!File.Exists(file)&&row(feed).avatar==null);
+        page.SiteIcon=InstagramPhotos.Sample(first);r.Avatar=first;tick();
+        Check(!File.Exists(file)&&row(feed).avatar==null);
+        page.SiteIcon=null;r.Avatar=first;
+        page.identities=new List<InboxRow>{new InboxRow{id=r.id,title="ambiguous"}};
+        tick();Check(!File.Exists(file));
+        page.identities=null;r.Avatar=first;page.ViewerKey=null;tick();
+        Check(!File.Exists(file)&&row(feed).avatar==null);
+        page.ViewerKey=owner;tick();
+        var original=row(feed);
+        Check(File.Exists(file)&&original.avatar==first&&original.avatarKind=="instagramInbox");
+        byte[] disk=File.ReadAllBytes(file);
+        Check(!Encoding.UTF8.GetString(disk).Contains("base64")&&!new JavaScriptSerializer().Serialize(feed.Packet(false)).Contains(owner));
+        feed=new SocialNotifications(folder);changes=new InboxChanges();
+        Check(row(feed).avatar==first&&row(feed).key==original.key&&feed.Unread==0);
+        tick();Check(disk.SequenceEqual(File.ReadAllBytes(file)));
+        r.Avatar=null;r.preview="updated";r.timestamp="ago:120";tick();tick();
+        Check(row(feed).preview=="updated"&&row(new SocialNotifications(folder)).avatar==first);
+        r.Avatar=fresh;tick();
+        Check(row(new SocialNotifications(folder)).avatar==fresh);
+        var wrong=new SocialItem{source="instagram",key=original.key,threadKey=NotificationHistory.Key(r),
+            igRoute=true,igRecipient=other};
+        var archive=new PreviewPhotos(folder,"instagram");
+        archive.Restore(new[]{wrong});Check(wrong.avatar==null);
+        archive.Restore(new[]{wrong,anchor});Check(wrong.avatar==null);
+        page.ViewerKey=other;tick();
+        Check(feed.InstagramUnverified&&row(feed).avatar==null&&!File.Exists(file));
+        page.ViewerKey=owner;tick();Check(File.Exists(file));
+        feed.Accept("instagram",InboxPage.Failed("login"),changes,p=>Check(!p));
+        Check(!File.Exists(file)&&row(feed).avatar==null);
+        tick();Check(File.Exists(file));
+        var collision=SocialNotifications.Item("instagram",52,DateTimeOffset.UtcNow.AddSeconds(2),new[]{"Instagram","other account"});
+        collision.igRoute=true;collision.igRecipient=other;collision.threadKey=anchor.threadKey;
+        var conflict=new SocialNotifications.Snapshot();conflict.items.Add(collision);
+        feed.Apply(conflict);
+        Check(!File.Exists(file)&&row(feed).avatar==null&&!feed.Command("read-thread:"+collision.key));
+        Check(Notices(feed).Where(i=>i.key==collision.key||i.key==anchor.key).All(i=>i.conversation==null&&!i.direct));
+        Check(feed.Command("toggle:instagram")&&feed.Command("toggle:instagram"));
+        feed.Apply(batch);changes=new InboxChanges();tick();tick();Check(File.Exists(file));
+        File.WriteAllText(file,"not a protected cache");
+        feed=new SocialNotifications(folder);
+        Check(row(feed).avatar==null&&feed.Count==2&&new PreviewPhotos(folder,"instagram").Error);
+        Check(feed.Command("toggle:instagram")&&!File.Exists(file));
+        Check(feed.Command("toggle:instagram")&&new SocialNotifications(folder).Count==0);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS IG before connection, late image and refresh, ambiguous IDs, account change, logo, corruption and logout");
     }
     static void CheckLinks(string folder){
         // Made-up ids. A click may only ever lead to a fixed host plus digits.
@@ -475,6 +671,11 @@ static class SocialNotificationsTest {
         feed=new SocialNotifications(folder);
         Check(feed.InstagramQuery(sample(true),viewer,t)==null&&feed.Command("ig-sync-resume"));
         Check(feed.InstagramQuery(sample(true),viewer,t)!=null&&feed.Unread==1);
+        Check(feed.Command("mute:"+previous.key));
+        messages[0].latest=false;
+        messages.Insert(0,new InstagramEdge{uid="quiet-3",at=t+2000,text="quiet",latest=true});
+        feed.Accept("instagram",prepare(true),new InboxChanges(),receive);
+        Check(trips==1&&feed.NewInstagramAlertCount()==0&&feed.Unread==2&&Notices(feed).All(i=>i.muted));
         Console.WriteLine("PASS IG inbox-only 24h, silent restore, ID replay, two identical live texts, tray count, push pairing, owner/group/rules/pause");
     }
     static void CheckInstagramTargets(string folder){
@@ -938,8 +1139,14 @@ static class SocialNotificationsTest {
         int count=feed.Count;
         page.messengerEvents=new List<InboxRow>{bad,old,room,official,outgoing};sample();
         Check(feed.Count==count&&pops==1);
+        Check(feed.Command("mute:"+items[0].key));
+        page.rows[0]=ev("quiet",0);
+        page.messengerEvents=new List<InboxRow>{ev("quiet",10)};sample();
+        Check(feed.Unread==1&&feed.NewMessengerAlertCount()==0&&pops==1&&Notices(feed).All(x=>x.muted));
+        Check(feed.Command("mute:"+items[0].key)&&feed.Command("read:"+Notices(feed).Single(n=>n.preview=="quiet").key));
+        page.rows[0].unread=false;page.rows[0].incoming=false;
         Check(feed.Command("rule:ignore:"+Notices(feed)[0].key));
-        page.messengerEvents=new List<InboxRow>{ev("ignored",10)};sample();
+        page.messengerEvents=new List<InboxRow>{ev("ignored",11)};sample();
         Check(!Notices(feed).Any(x=>x.preview=="ignored")&&feed.NewMessengerAlertCount()==0);
         Console.WriteLine("PASS Messenger rapid A/B/A, same-tick ordering, one tray signal, restart, cross-source pairing, silent reads and exclusions");
         var history=new NotificationHistory(folder);
@@ -1005,6 +1212,7 @@ static class SocialNotificationsTest {
     public static void Main(string[] args){
         var temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"HubSocial-"+Guid.NewGuid().ToString("N")));
         try{
+            CheckInboxChoices(Path.Combine(temp.FullName,"inbox-choices"));
             CheckSocialDisplay(Path.Combine(temp.FullName,"timeline"));
             CheckAlreadyRead(Path.Combine(temp.FullName,"alreadyread"));
             CheckClocks(Path.Combine(temp.FullName,"clocks"));
@@ -1176,6 +1384,9 @@ static class SocialNotificationsTest {
                 using(var g=Graphics.FromImage(tile))g.FillRectangle(Brushes.Blue,1,2,30,85);
                 Check(LinePhoto.Crop(tile)==null);
             }
+            CheckProfiles(Path.Combine(temp.FullName,"profile-check"));
+            CheckInboxPhotos(Path.Combine(temp.FullName,"inbox-photos"),photo,face);
+            CheckInstagramPhotos(Path.Combine(temp.FullName,"ig-photos"),photo,face);
             var checkedLine=new SocialNotifications(temp.FullName);
             incoming.Avatar=face;
             incoming.LineToken="synthetic-1/direct/person";

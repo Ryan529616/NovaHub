@@ -7,7 +7,7 @@ export function agentEntries(rooms,catalog,bindings={}){
     if(!catalog[id]||direct.some(x=>x.id===id))continue
     const name=catalog[id].name
     // Do not turn a class or a shared room into a private shortcut.
-    const eligible=rooms.filter(r=>r.kind==='group'&&!r.archived&&r.preset==='custom'&&
+    const eligible=rooms.filter(r=>r.kind==='group'&&!r.archived&&r.preset==='custom'&&!r.role&&
       Array.isArray(r.members)&&r.members.length===1&&r.members[0]===id&&Array.isArray(r.visitors)&&!r.visitors.length&&
       !r.inviteLinks?.length)
     const named=eligible.filter(r=>r.name===name)

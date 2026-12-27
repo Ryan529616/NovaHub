@@ -11,7 +11,7 @@ os.environ["AGENT_HUB_HOME"] = str(HOME)  # the hidden pages keep their sign-ins
 DATA = HOME/"data"
 WORK = HOME/"work"  # empty folders the command line agents are started in
 PORT = int(os.getenv("AGENT_HUB_PORT") or 8780)
-GUEST_PORT = PORT+1
+GUEST_PORT, PHONE_PORT = PORT+1, PORT+2  # opened only for what the owner switches on
 # Both features drive other companies' apps for the owner. They stay off until the owner has read what that means.
 CONSENTS = ("direct", "social")
 
@@ -56,6 +56,11 @@ class Settings:
         return dict(name=self.data.get("name") or "", ready=bool(self.data.get("ready")),
                     agreed={k: self.agreed(k) for k in CONSENTS})
 
+    def keep(self, kind, value):
+        """How the owner's phone or invited friends get in. Checked by outside.py."""
+        self.data[kind] = value
+        self.write()
+
     def change(self, data):
         """One owner action from the page: a name, a finished setup, or a switch with its notice."""
         if not isinstance(data, dict) or not data or not set(data) <= {"name", "ready", "agree", "withdraw"}:
@@ -77,8 +82,3 @@ class Settings:
                 self.data["agreed"] = agreed
         self.write()
         return self.view()
-
-    @property
-    def guest_origin(self):
-        value = self.data.get("guestOrigin")
-        return value if isinstance(value, str) and re.fullmatch(r"https://[a-z0-9.-]+(:\d{2,5})?", value) else None

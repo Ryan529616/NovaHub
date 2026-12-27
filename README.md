@@ -1,83 +1,70 @@
 # Agent Hub
 
-把 Claude Code、Codex 和你的私人 AI 放進同一個聊天視窗，也可以把 LINE、Instagram、Messenger、Threads 的來訊收在旁邊。Windows 桌面程式，資料都留在自己的電腦。
+[繁體中文](README.zh-TW.md) · [Get Agent Hub 0.2.0 for Windows](https://github.com/Ryan529616/agent-hub/releases/tag/v0.2.0) · [Watch the 30-second demo](docs/agent-hub.mp4)
 
-*Agent Hub is a Windows desktop app that puts Claude Code, Codex and your private AI chats in one window. The interface is in Traditional Chinese only for now.*
+**One Windows inbox for LINE, Instagram, Messenger and Threads.**
 
-![在同一個房間問 Claude Code 和 Codex](docs/room.png)
+Book club moved to Thursday on LINE. A friend on Instagram wants to know if Saturday works. Catch up on both, set a reminder, and get back to the draft you left open. Your AI chats have their own list.
 
-## 可以做什麼
+> **Before connecting an account** — Social connections are optional and unofficial. They can put an account at risk. Replies happen in the original app. The demo shows a preview build with fictional conversations.
 
-- 開一個房間，用 @ 決定問 Claude Code、Codex 還是 Neon。選「獨立回答」會分開問，等你按下才一起揭曉。
-- 直接和 Dot、Duet、Muse 對話，也可以開共享頻道，讓他們看過彼此的回答再討論一輪（要自己開啟，見下方）。
-- 把 LINE、Instagram、Messenger、Threads 的來訊收成一份清單，點一下打開原本的對話。LINE 可以逐則同步（要自己開啟，見下方）。
-- 附圖片、PDF 和文字檔，每個房間可以分別決定 AI 能用哪些工具。
-- 版面可以拉寬、收合、換位置，有亮色和暗色。每個 AI 的頭像都能換成自己的圖片。
+[![Agent Hub showing messages from four apps and a local preview of one LINE conversation](docs/social-inbox.png)](docs/agent-hub.mp4)
 
-## 安裝
+## Try the inbox
 
-需要 64 位元的 Windows 11，或 Windows 10 1809 以後的版本（目前只在 Windows 11 上測過）。
+1. Open **Inbox** in the Windows desktop app. Read the connection notice before enabling anything. Use **Sources** to check each connection and sign in where needed.
+2. Filter by app or search by name or message. Selecting a conversation previews what Hub has already received. Marking it read in Hub only changes the local count. Opening the original app may send a read receipt.
+3. Pin a conversation, mute its Hub alerts without losing unread counts, or set a reminder. **Later** keeps follow-ups together. Reminders appear in Hub while it runs. Overdue items stay until dismissed or their saved history is cleared.
+4. Return to your workspace. Switching views keeps your draft and reading position. Use the language button at first launch or in the sidebar to switch between English and Traditional Chinese. Some advanced settings and status messages are still in Chinese.
 
-1. 從[最新版本](https://github.com/Ryan529616/agent-hub/releases/latest)下載 `Agent-Hub-0.1.0-setup.exe` 並執行，不需要系統管理員權限。
-2. 安裝檔沒有數位簽章，Windows 可能會跳出藍色的警告。按「其他資訊」，再按「仍要執行」。
-3. 第一次打開時填稱呼，選要先放進房間的 AI，就能開始聊。
+## Ask for help on your terms
 
-Agent Hub 用的是你自己安裝、自己登入的官方程式，至少要有其中一個：
+Select **Summarize or draft** to prepare a prompt for a summary, a reply or a list of plans. Start with nothing selected. Choose up to ten incoming previews, check the text, and edit out sensitive details. Display names are optional. A message can still identify someone.
 
-| 名稱 | 需要 | 用量算在 |
-| --- | --- | --- |
-| Claude Code | [安裝 Claude Code](https://code.claude.com/docs/en/setup) | 你的 Claude 訂閱 |
-| Codex | [安裝 Codex](https://developers.openai.com/codex/cli) | 你的 ChatGPT 方案 |
-| Neon | [安裝 Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli) | 你的 Google 帳號 |
+- **Copy draft** puts your reviewed prompt on the system clipboard.
+- **Prepare for AI** offers a connected private AI chat or a single-agent room with no guests, invites or Hub tool permissions. Confirm the destination to fill an empty composer. The draft stays in memory. Pressing Send in that chat shares it with the provider and saves it in chat history.
+- **New event** lets you enter a title and local times and download an `.ics` file. Import it yourself. No invitations are sent.
 
-偵測到用 API key 登入的 Claude Code 或 Codex 時不會送出，避免另外計費。
+![Selecting just one incoming message to prepare a reply prompt](docs/review.png)
 
-## 兩個預設關閉的功能
+## What the inbox can see
 
-這兩個功能都不是平台官方提供的連接方式，**帳號可能因此被限制或停用**。第一次開啟時會再說明一次，同意後才會運作，隨時可以關掉。請自己決定要不要用，重要的帳號建議不要開。
+| Source | Available information |
+| --- | --- |
+| LINE | Windows notifications and desktop list previews. Optional pairing can add individual incoming texts and uses a device slot. |
+| Instagram | Notifications and inbox previews. Individual sync can recover some messages from the previous 24 hours when the inbox has loaded them and Hub can verify the conversation. |
+| Messenger and Threads | Notifications and available inbox previews. The platform may combine messages or cut off text. |
 
-**直接和 Dot、Duet、Muse 對話**：在背景開啟 ChatGPT、Claude 和 Muse 的官方網頁，用你登入的帳號送出訊息、讀回回答。連接後每五分鐘也會讀取這台電腦上官方 App 裡的同一段對話，把你在那邊聊的補進來。OpenAI 和 Anthropic 的條款都限制用程式操作網頁。
+The inbox runs on the owner’s Windows desktop. Hub reads notifications and can load official web inboxes in the background. Integrations can break when platforms change. Previews can be incomplete, and they cannot tell you whether you have already replied elsewhere. There is no automatic social reply.
 
-**收 LINE、Instagram、Messenger、Threads 的來訊**：讀取 Windows 通知，並在背景開啟 Instagram、Messenger 和 Threads 的官方網頁查看收件匣。LINE 逐則同步要另外配對，會占用一台裝置。LINE 的條款禁止用程式操作。這部分只收不回，要回覆請到原本的 App。
+Hub stores data under `%LOCALAPPDATA%\AgentHub` by default. Saved social previews, cached contact images and reminder settings are encrypted for the Windows account. Turning off a source clears its saved Hub data. Shared Relay profiles, if explicitly configured on the PC, keep their sign-in when disconnected. Standard chat history uses an **unencrypted SQLite database**. Clipboard content and exported calendar files are outside the encrypted inbox.
 
-登入都在各平台自己的視窗完成，Agent Hub 不會要你把密碼填進自己的頁面。
+## Run on Windows
 
-## 資料放在哪裡
+Download `Agent-Hub-0.2.0-setup.exe` and `SHA256SUMS.txt` from the [v0.2.0 release](https://github.com/Ryan529616/agent-hub/releases/tag/v0.2.0). The installer is unsigned. Check its source and compare `Get-FileHash .\Agent-Hub-0.2.0-setup.exe -Algorithm SHA256` with the published checksum. Save your work and exit Hub before updating. The desktop target is 64-bit Windows 10 1809 or later, tested on Windows 11. Optional web connections use Microsoft Edge WebView2.
 
-- 全部在 `%LOCALAPPDATA%\AgentHub`，沒有 Agent Hub 的伺服器，也沒有使用統計。
-- 你送給某個 AI 的內容，會經由該公司的官方程式或網頁送到那家公司。
-- 社群來訊和 LINE 的登入狀態用 Windows 帳號加密。聊天室的對話存在一般的 SQLite 檔案，沒有加密。
-- 從 Windows 的「已安裝的應用程式」移除時，會問要不要一起刪掉資料，預設是保留。
+You can skip every connection at first launch. If a sign-in is interrupted, choose **Resume sign-in** in Sources. Disconnecting or disabling a source can clear its saved Hub data.
 
-## 從原始碼建置
+For AI rooms, install and sign in to [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli) or [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli) for Neon. Mention an agent with `@` to choose who answers. You can also compare independent answers. Direct web chats with Dot, Duet and Muse require separate consent and carry account risk.
 
-需要 Windows、[python.org](https://www.python.org/downloads/windows/) 的 Python 3.14、Node.js、Go、.NET Framework 4.8 的開發工具、Windows SDK 10.0.22621、NuGet 套件 `Microsoft.Web.WebView2` 1.0.3719.77 和 Inno Setup 6。
+The [Traditional Chinese guide](README.zh-TW.md) covers tool permissions, custom pages, room templates, guest invitations, phone access and building the Windows installer. Phone and guest access are off by default. The social inbox is desktop-only.
+
+## Build and test
+
+Building the Windows installer requires Python 3.14, Node.js, Go, .NET Framework 4.8 development tools, Windows SDK 10.0.22621, Microsoft.Web.WebView2 1.0.3719.77 and Inno Setup 6. See the [build guide](README.zh-TW.md#從原始碼建置) for the pinned LINE dependency and packaging steps.
 
 ```powershell
-git clone https://github.com/Ryan529616/agent-hub
-cd agent-hub
 npm ci
 npm run build
-git clone https://github.com/beeper/line ..\line
-git -C ..\line checkout 0b3e569368023ea1e27dedc1f5943fef7ac72323
-.\LineReader\build.ps1 -Upstream ..\line
-python installer\pack.py
-```
-
-成品在 `out`。`LineReader.exe` 換過之後，要把新的 SHA-256 填進 `HubDesktop\LineTiming.cs`，桌面程式只會執行它認得的那一個。
-
-不打包也能直接跑：安裝 `requirements.txt` 的套件、建好頁面後執行 `python server.py`，再打開 `http://127.0.0.1:8780`。社群來訊需要桌面程式。
-
-測試：
-
-```powershell
-python -m pip install pytest -r requirements.txt
-python -m pytest
 node --test "test_*.mjs"
+python -m pip install pytest -r requirements.txt
+python -m pytest --ignore=out --ignore=node_modules
 ```
 
-`LineReader.exe` 裡另有一個要在文字視窗逐次確認才會送出的 `send` 指令，Agent Hub 沒有使用，只呼叫 `find`、`read` 和 `pair-ui`。
+Running `python server.py` serves the web interface at `http://127.0.0.1:8780`. Desktop inbox connections need the Windows host.
 
-## 授權
+## Feedback
 
-[MIT](LICENSE)。用到的其他專案列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Agent Hub 和 Anthropic、OpenAI、Google、Meta、LINE 都沒有關係。Dot、Duet、Muse 的預設頭像不在這個專案裡，是使用時從你電腦上的 ChatGPT App 和 Claude、Muse 的官方網頁讀出來的。
+[Report an issue](https://github.com/Ryan529616/agent-hub/issues) with the app version, Windows version, platform and steps to reproduce using fictional messages. Leave out real conversations, contact photos, credentials, profile folders and database files.
+
+[MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md). Agent Hub is independent of the supported platforms and AI providers.

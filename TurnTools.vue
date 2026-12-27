@@ -1,7 +1,8 @@
 <script setup>
 import {computed,ref,watch} from 'vue'
+import {groupTitles,toolGroups} from './toolGroups'
 import {ChevronDown,Globe,BookOpen,Link2,SlidersHorizontal,Wrench} from 'lucide-vue-next'
-const props=defineProps({members:Array,targets:Array,tools:Object,guest:Boolean,busy:Boolean,compact:Boolean})
+const props=defineProps({members:Array,targets:Array,tools:Object,capabilities:Object,guest:Boolean,busy:Boolean,compact:Boolean})
 const emit=defineEmits(['mention'])
 const requests=defineModel({type:Object,required:true})
 const online={search:[Globe,'搜尋詞，例如 Fourier transform examples'],page:[Link2,'https://… 公開文字網頁'],papers:[BookOpen,'論文標題、作者或研究主題'],openai_docs:[BookOpen,'OpenAI 開發文件關鍵字']}
@@ -10,22 +11,23 @@ const available=computed(()=>props.members.filter(a=>props.targets.includes(a.id
 const agent=computed(()=>available.value.find(a=>a.id===chosen.value)||available.value[0])
 const active=computed(()=>requests.value[agent.value?.id]||{})
 const choices=computed(()=>Object.fromEntries(Object.entries(online).filter(([k])=>agent.value?.allowed.includes(k))))
-const extra=computed(()=>agent.value?.allowed?.filter(k=>!online[k]&&!agent.value.granted.includes(k))||[])
+const extra=computed(()=>toolGroups(agent.value?.allowed?.filter(k=>!online[k]&&!agent.value.granted.includes(k)),props.capabilities,props.tools))
+const named=computed(()=>groupTitles(selected.value,props.capabilities,props.tools))
 const selected=computed(()=>Object.keys(active.value))
 const needs=computed(()=>selected.value.some(k=>!agent.value.granted.includes(k)))
 watch(()=>agent.value?.id,(id,old)=>{if(old&&id!==old)requests.value={}},{flush:'sync'})
 watch(()=>Object.keys(requests.value).length,n=>{if(!n)open.value=false})
 function change(k,v){
-  const next={...active.value,[k]:v}
-  if(v===false)delete next[k]
+  const next={...active.value}
+  for(const x of [k].flat()){next[x]=v;if(v===false)delete next[x]}
   requests.value=Object.keys(next).length?{[agent.value.id]:next}:{}
 }
 </script>
 <template>
   <div v-if="members.length" class="turn-tools" :class="{compact}">
-    <button v-if="compact" type="button" class="opener" :class="{picked:selected.length}" :aria-expanded="open" :disabled="busy" :title="selected.length?agent?.name+'：'+selected.map(k=>tools[k]).join('、'):'指定這題要用的工具'" @click="open=!open"><Wrench/></button>
+    <button v-if="compact" type="button" class="opener" :class="{picked:selected.length}" :aria-expanded="open" :disabled="busy" :title="selected.length?agent?.name+'：'+named:'指定這題要用的工具'" @click="open=!open"><Wrench/></button>
     <button v-else type="button" class="switch" :class="{picked:selected.length}" :aria-expanded="open" :disabled="busy" @click="open=!open">
-      <SlidersHorizontal/>指定工具 <span v-if="selected.length">{{agent?.name}}：{{selected.map(k=>tools[k]).join('、')}}</span><ChevronDown/>
+      <SlidersHorizontal/>指定工具 <span v-if="selected.length">{{agent?.name}}：{{named}}</span><ChevronDown/>
     </button>
     <span v-if="guest&&needs" class="status">需要聊天室主人同意</span>
     <section v-if="open" class="tool-panel">
@@ -51,7 +53,7 @@ function change(k,v){
           </label>
         </template>
         <div v-if="extra.length" class="more"><small>{{guest?'申請單次使用':'只開放這一題'}}</small>
-          <div class="choices"><button v-for="k in extra" :key="k" :disabled="busy" :aria-pressed="k in active" @click="change(k,!(k in active))">{{tools[k]}}</button></div>
+          <div class="choices"><button v-for="g in extra" :key="g.id" :disabled="busy" :aria-pressed="g.keys.every(k=>k in active)" @click="change(g.keys,!g.keys.every(k=>k in active))">{{g.title}}</button></div>
         </div>
         <small v-if="Object.keys(choices).some(k=>k in active)">查詢詞和網址會送到公開網站，別填私密內容。</small>
       </template>

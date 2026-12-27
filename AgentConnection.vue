@@ -4,6 +4,7 @@ import Face from './Face.vue'
 import Coders from './Coders.vue'
 import PictureChoice from './PictureChoice.vue'
 import {coders,notices,useSetup} from './setup'
+import {isLocal} from './desktopLayout'
 const props=defineProps({agent:String,agents:Object,names:Function,status:Function,api:Function,beat:Number})
 const emit=defineEmits(['select','changed','history'])
 const {view,busy,error,load,act}=useSetup(props.api)
@@ -46,13 +47,13 @@ onUnmounted(()=>window.removeEventListener('focus',back))
       <p>{{notices.direct.does}}</p>
       <p class="risk">{{notices.direct.risk}}</p>
       <p>{{notices.direct.keeps}}</p>
-      <button class="primary" :disabled="busy" @click="agree">我了解風險，開啟</button>
+      <button v-if="isLocal" class="primary" :disabled="busy" @click="agree">我了解風險，開啟</button>
     </template>
     <template v-else-if="view&&!signing">
       <p v-if="line.enabled">以你的身分傳到 {{name}} 的私人對話，只能傳文字。每個聊天室共用同一段記憶。</p>
-      <p v-else>會開一個視窗讓你登入{{agent==='dot'?' ChatGPT':agent==='duet'?' Claude':' Muse'}}，並選擇要用哪個對話。</p>
+      <p v-else-if="isLocal">會開一個視窗讓你登入{{agent==='dot'?' ChatGPT':agent==='duet'?' Claude':' Muse'}}，並選擇要用哪個對話。</p>
       <div class="acts">
-        <button v-if="!line.enabled||lost" class="primary" :disabled="busy" @click="change({op:'connect',...(lost||!line.paired?{fresh:true}:{})})">{{lost?'重新選擇對話':'登入並連接'}}</button>
+        <button v-if="isLocal&&(!line.enabled||lost)" class="primary" :disabled="busy" @click="change({op:'connect',...(lost||!line.paired?{fresh:true}:{})})">{{lost?'重新選擇對話':'登入並連接'}}</button>
         <button v-if="!line.enabled&&line.paired" class="flat" :disabled="busy" @click="reconnect">沿用上次的登入</button>
         <button v-if="line.enabled" class="flat" :disabled="busy" @click="change({op:'disconnect'})">中斷連接</button>
       </div>
@@ -63,7 +64,8 @@ onUnmounted(()=>window.removeEventListener('focus',back))
       <button class="flat" @click="emit('history',agent)">現在檢查</button>
     </details>
   </template>
-  <PictureChoice :who="agent" :name="name" :act="act" :busy="busy" :looks="agent==='dot'?view?.looks:null" @changed="emit('changed')"/>
+  <p v-if="!isLocal">登入、選擇對話和換頭像，要在電腦上操作。</p>
+  <PictureChoice v-else :who="agent" :name="name" :act="act" :busy="busy" :looks="agent==='dot'?view?.looks:null" @changed="emit('changed')"/>
   <div v-if="error" class="warn" role="alert">{{error}}</div>
 </div>
 </template>

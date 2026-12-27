@@ -23,7 +23,7 @@ async function copy(v){
     <label>加入後可以待<select v-model.number="hours"><option v-for="n in [1,4,8,24]" :value="n">{{n}} 小時</option></select></label>
     <label>人數上限<input type="number" min="1" max="24" required v-model.number="capacity"></label></div>
   <button class="primary create" :disabled="busy||!(capacity>=1&&capacity<=24)" @click="emit('add',{capacity,minutes,hours})"><UserPlus/>建立邀請連結</button>
-  <p>{{online?'':'目前只有這台電腦打得開連結。'}}拿到連結的人都能加入，名字由對方自己填。</p>
+  <p>{{online?'':'朋友現在連不進來，原因在「設定與工具 → 邀請朋友」。'}}拿到連結的人都能加入，名字由對方自己填。</p>
   <article v-for="v in [...(groups||[]),...people.filter(x=>x.phase==='invited')]" :key="v.id">
     <div><Link2/><b>{{v.name||'邀請連結'}}</b><small>{{v.used||0}}/{{v.capacity||1}} 人，{{stamp(v.until)}} 到期</small>
       <button class="flat" :disabled="busy" @click="v.phase?emit('remove',v.id):emit('revoke',v.id)">撤銷</button>

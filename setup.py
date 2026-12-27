@@ -30,8 +30,8 @@ def webview():
 
 
 class Setup:
-    def __init__(self, hub):
-        self.hub = hub
+    def __init__(self, hub, rooms=None, outside=None):
+        self.hub, self.rooms, self.outside = hub, rooms, outside
         self.found, self.at = None, 0
         self.lock = asyncio.Lock()
         self.windows = {}  # agent -> task that waits for its sign-in window to close
@@ -59,8 +59,35 @@ class Setup:
         return dict(settings=self.hub.settings.view(), programs=await self.programs(again), signing=list(self.windows),
                     looks=self.hub.faces.looks())
 
+    async def tools(self, op, data):
+        """The owner's own MCP servers. Reading a pasted setting starts nothing, only \"add\" does."""
+        own = self.hub.own
+        if op == "list" and not data:
+            pass
+        elif op == "read" and set(data) == {"text"}:
+            return {"found": own.preview(data["text"])}
+        elif op == "add" and set(data) == {"text", "names"}:
+            return {"added": await own.add(data["text"], data["names"]), "servers": own.view()}
+        elif op == "switch" and set(data) == {"server", "tool", "key", "value"}:
+            own.switch(data["server"], data["tool"], data["key"], data["value"])
+        elif op == "page" and set(data) == {"server", "page", "on"}:
+            own.show(data["server"], data["page"], data["on"])
+        elif op == "again" and set(data) == {"server"}:
+            await own.again(data["server"])
+        elif op == "remove" and set(data) == {"server"}:
+            gone = await own.remove(data["server"])
+            if self.rooms:
+                await self.rooms.forget_tools(gone)
+        else:
+            raise ValueError("無效的設定")
+        return {"servers": own.view()}
+
     async def action(self, data):
         op = data.pop("op", None)
+        if isinstance(op, str) and op.startswith("tools-"):
+            return await self.tools(op.removeprefix("tools-"), data)
+        if self.outside and isinstance(op, str) and op.startswith(("phone-", "guests-")):
+            return await self.outside.action(op, data)
         if op == "view" and set(data) <= {"again"}:
             return await self.view(data.get("again") is True)
         if op == "settings":

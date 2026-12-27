@@ -36,6 +36,31 @@ const dayStart=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()
 const clock=new Intl.DateTimeFormat('zh-TW',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const calendar=new Intl.DateTimeFormat('zh-TW',{month:'long',day:'numeric',weekday:'short'})
 export const conversationId=item=>item.conversation?item.source+'/'+item.conversation:''
+// Unrouted receipts stay separate, including identically named senders.
+export const inboxId=item=>conversationId(item)||'receipt/'+item.source+'/'+item.key
+export const inboxText=item=>item.lineBody||item.messengerBody||item.igBody||notificationText(item)||''
+export function inboxGroups(ordered,{unreadOnly=false,query='',now=new Date()}={}){
+  const groups=new Map(),matches=new Map(),term=query.trim().toLocaleLowerCase()
+  const today=dayStart(now),yesterday=new Date(today)
+  yesterday.setDate(yesterday.getDate()-1)
+  for(const row of ordered){
+    const {item,day,time,clock}=row,id=item.ignored?'ignored/'+item.key:inboxId(item)
+    const group=groups.get(id)||{id,count:0,unread:0}
+    group.count++
+    if(item.unread&&!item.ignored)group.unread++
+    groups.set(id,group)
+    if(matches.has(id)||unreadOnly&&!item.unread)continue
+    if(term&&![item.title,inboxText(item)].some(v=>v?.toLocaleLowerCase().includes(term)))continue
+    const date=new Date(day)
+    const stamp=!day?'時間不詳':today===day?(time?clock:'今天'):
+      (item.estimated?'約 ':'')+(day===+yesterday?'昨天':
+        (date.getFullYear()===now.getFullYear()?'':date.getFullYear()+'/')+(date.getMonth()+1)+'/'+date.getDate())
+    group.item=item
+    group.stamp=stamp
+    matches.set(id,group)
+  }
+  return [...matches.values()]
+}
 // Only the desktop receiver can classify a count-only Instagram inbox row.
 // A real push may contain the same literal words. Never infer from the body.
 export function instagramCount(item){

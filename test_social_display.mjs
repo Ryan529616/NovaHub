@@ -2,6 +2,22 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
+import {inboxGroups,inboxId} from './socialDisplay.js'
+test('inbox keeps identical names, sources and unbound alerts separate while counting all older unread receipts',()=>{
+  const now=new Date(2026,11,28,11),at=+now
+  const row=(key,source,conversation,unread,preview)=>({key,source,conversation,title:'Sam',unread,preview,at:at-key*60000})
+  const items=[row(1,'line','A',false,'read'),row(2,'messenger','A',true,'Hello'),
+    row(3,'line','A',true,'Older'),row(4,'line','B',false,'test'),row(5,'line','',true,'x'),row(6,'line','',false,'x')]
+  const sorted=socialTimeline(items,now),groups=inboxGroups(sorted,{now})
+  assert.equal(groups.length,5)
+  assert.deepEqual(groups.map(g=>[g.item.key,g.count,g.unread]),[[1,2,1],[2,1,1],[4,1,0],[5,1,1],[6,1,0]])
+  assert.deepEqual(inboxGroups(sorted,{unreadOnly:true,now}).map(g=>g.item.key),[2,3,5])
+  assert.equal(inboxGroups(sorted,{query:' older ',now})[0].item.key,3)
+  assert.equal(inboxGroups(sorted,{query:'read',unreadOnly:true,now}).length,0)
+  assert.notEqual(inboxId(items[4]),inboxId(items[5]))
+  assert.equal(inboxGroups(sorted.map(r=>({...r,item:{...r.item,ignored:'manual'}})),{now}).length,6)
+  assert.equal(items[0].unread,false)
+})
 import {socialInitial,socialRuns,socialTimeline,recentSenders,socialTimeHint,linePreviewNote,instagramCount,notificationText,visibleUpdates} from './socialDisplay.js'
 
 // Synthetic inbox only. No account, browser storage or network needed.

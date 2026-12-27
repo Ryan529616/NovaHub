@@ -24,6 +24,7 @@ import neon_room
 from presence import Presence
 from turn_access import TurnAccess
 import capabilities
+import room_templates
 import room_trash
 import workspace
 import research
@@ -50,16 +51,19 @@ def label(s):
         r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]",s),"名稱須為 1 到 36 字")
     return s.strip()
 
-def validate(policy):
+def validate(policy,own=()):
+    """The lists of a room. Tools the owner has since switched off or removed drop out by themselves."""
     check(type(policy)==dict and set(policy)<=set(ALLOWED),"未知的 Agent")
+    policy={a:[k for k in tools if type(k)!=str or "." not in k or k in own and a not in RELAY] if type(tools)==list else tools
+            for a,tools in policy.items()}
     for a,tools in policy.items():
-        check(type(tools)==list and all(type(k)==str and k in ALLOWED[a] for k in tools)
+        check(type(tools)==list and all(type(k)==str and (k in ALLOWED[a] or k in own) for k in tools)
               and len(set(tools))==len(tools),"此 Agent 不支援指定的工具")
     return policy
 
 class Rooms:
     def __init__(self,hub,engine=codex_room.CodexSession,claude_engine=claude_room.ClaudeSession,neon_engine=neon_room.NeonSession):
-        self.hub,self.db,self.engine=hub,hub.db,engine
+        self.hub,self.db,self.engine,self.own=hub,hub.db,engine,hub.own
         self.sessions={}
         self.claude_engine=claude_engine
         self.claude_sessions={}
@@ -71,13 +75,14 @@ class Rooms:
         self.gates={k:asyncio.Semaphore(4) for k in ("host","join","guest")}
         self.lock=asyncio.Lock()
         self.job_limit=asyncio.Semaphore(3)
-        # Inviting people from outside needs an address of the owner's own. Off until one is set.
-        self.public_origin=hub.settings.guest_origin
+        # The address friends come in through. Set by outside.py while the owner has invitations switched on.
+        self.public_origin=None
         self.migrate()
         self.presence=Presence(self)
         self.turns=TurnAccess(self)
         self.center=capabilities.Center(self)
         workspace.initialize(self.db)
+        room_templates.initialize(self.db)
         self.epoch=uid()
         self.models={}
         self.models_at=0
@@ -150,10 +155,25 @@ class Rooms:
         pref=self.db.execute("SELECT model,effort FROM codex_prefs WHERE room=?",(rid,)).fetchone()
         cm=self.db.execute("SELECT model,effort FROM claude_prefs WHERE room=?",(rid,)).fetchone()
         neon=self.db.execute("SELECT effort FROM neon_prefs WHERE room=?",(rid,)).fetchone()
-        return dict(row)|dict(policy=validate(json.loads(row["policy"])),model=pref[0] if pref else DEFAULT_MODEL,
+        return dict(row)|dict(policy=self.valid(json.loads(row["policy"])),model=pref[0] if pref else DEFAULT_MODEL,
                               effort=pref[1] if pref else DEFAULT_EFFORT,claudeModel=cm[0] if cm else "default",
-                              claudeEffort=cm[1] if cm else "default",
+                              claudeEffort=cm[1] if cm else "default",role=room_templates.role_of(self.db,rid),
                               neonEffort=neon[0] if neon else neon_room.DEFAULT_EFFORT)
+
+    def allowed(self,a,guest=False):
+        return ALLOWED[a] if guest or a in RELAY else ALLOWED[a]+self.own.keys()
+
+    def valid(self,policy):
+        asking=self.own.asking()
+        return validate(policy,[k for k in self.own.keys() if k not in asking])
+
+    async def forget_tools(self,keys):
+        """A removed server leaves no permission behind for the next one with the same name."""
+        with self.db:
+            for r in self.db.execute("SELECT room,policy FROM room_rules").fetchall():
+                old=json.loads(r["policy"]);new={a:[k for k in tools if k not in keys] for a,tools in old.items()}
+                if new!=old:self.db.execute("UPDATE room_rules SET policy=?,rev=rev+1 WHERE room=?",(json.dumps(new),r["room"]))
+            self.db.executemany("DELETE FROM capability_blocks WHERE cap=?",((k,) for k in keys))
 
     def visitors(self,rid):
         return [dict(r)|{"grants":json.loads(r["grants"] or "{}")} for r in self.db.execute("""
@@ -180,6 +200,24 @@ class Rooms:
         if not row: raise PermissionError
         return row
 
+    def outsiders(self):
+        """How many people are in a room right now, and how many invitations are still open."""
+        joined,named=(self.db.execute("""SELECT count(*) FROM visitors v JOIN rooms r ON r.id=v.room
+            WHERE v.phase=? AND v.until>? AND r.archived=0""",(phase,now())).fetchone()[0] for phase in ("joined","invited"))
+        open_=self.db.execute("""SELECT count(*) FROM invite_links i JOIN rooms r ON r.id=i.room
+            WHERE i.digest IS NOT NULL AND i.until>? AND i.used<i.capacity AND r.archived=0""",(now(),)).fetchone()[0]
+        return dict(joined=joined,invited=named+open_)
+
+    async def close_guests(self):
+        """The owner switched invitations off: nobody from outside stays, and no old link works again later."""
+        async with self.lock:
+            rooms=[r[0] for r in self.db.execute("SELECT DISTINCT room FROM visitors WHERE phase='joined'")]
+            with self.db:
+                self.db.execute("UPDATE invite_links SET digest=NULL")
+                self.db.execute("UPDATE visitors SET phase='removed',digest=NULL WHERE phase IN ('invited','joined')")
+                for rid in rooms:self.invalidate(rid)
+            for rid in rooms:await self.stop_jobs(rid)
+
     def names(self,rid,owner=False):
         return {**LABELS,"me":self.hub.settings.name,"system":"系統",
              **{r[0]:r[2] if owner and r[2] else r[1] for r in self.db.execute("""
@@ -187,7 +225,7 @@ class Rooms:
              WHERE v.room=?""",(rid,))}}
 
     def catalog(self):
-        catalog={a:dict(name=name,allowed=ALLOWED[a],type="relay" if a in RELAY else a)
+        catalog={a:dict(name=name,allowed=self.allowed(a),type="relay" if a in RELAY else a)
                  for a,name in LABELS.items()}
         catalog["neon"].update(efforts=list(neon_room.MODELS),defaultEffort=neon_room.DEFAULT_EFFORT)
         return catalog
@@ -201,12 +239,14 @@ class Rooms:
     def decorate(self,result,rid):
         result["catalog"]=self.catalog()
         result["trash"]=room_trash.listings(self.db)
+        result["templates"]=room_templates.listing(self)
         workspace.decorate(self,result,rid)
         result["friends"]=[r[0] for r in self.db.execute(
              "SELECT name FROM visitors WHERE phase!='invited' GROUP BY name ORDER BY max(created) DESC LIMIT 40")]
         result["guestOrigin"]=self.public_origin
-        result["tools"]=TOOLS
-        result["capabilities"]=capabilities.CATALOG
+        result["tools"]=TOOLS|self.own.titles()
+        result["capabilities"]=capabilities.CATALOG|self.own.catalog()
+        result["pages"]=self.own.pages.view()
         result["toolQueue"]=[item for item,future in self.center.pending.values() if not future.done()]
         for room in result["rooms"]:
             if room["kind"]!="group": continue
@@ -217,7 +257,7 @@ class Rooms:
             room.update(lastSeq=counts[2],messageCount=counts[0],fileCount=counts[1],blocked=self.center.blocks(room["id"]),preset=cfg["preset"],rev=cfg["rev"],policy=cfg["policy"],visitors=people,
                         inviteLinks=self.links(room["id"]),model=cfg["model"],effort=cfg["effort"],
                         claudeModel=cfg["claudeModel"],claudeEffort=cfg["claudeEffort"],
-                        neonEffort=cfg["neonEffort"])
+                        neonEffort=cfg["neonEffort"],role=cfg["role"])
         if not any(r["kind"]=="group" and r["id"]==rid for r in result["rooms"]): return result
         result["names"]=self.names(rid,True)
         self.presence.decorate(result,rid,'me')
@@ -291,14 +331,14 @@ class Rooms:
                     (SELECT 1 FROM audience WHERE mid=m.id AND person=?)""",(mid,a,person["id"])).fetchone()],
                  mine=m["author"]==person["id"],bot=m["author"] in LABELS,files=attachments.listing(self.db,rid,mid),
                  pending=[LABELS[a] for a,s in stages.items() if s=="approval"],
-                 toolPending=[dict(agent=LABELS[i["agent"]],name=TOOLS[i["cap"]]) for i in self.center.for_owner(mid)],
+                 toolPending=[dict(agent=LABELS[i["agent"]],name=TOOLS.get(i["cap"],"房主的工具")) for i in self.center.for_owner(mid)],
                  declined=any(s in ("declined","interrupted","failed") for s in stages.values())))
         rights=self.permissions(person["id"])
         notes={"auto":"可直接提問","ask":"需房主確認","deny":"未開放提問"}
         result=dict(title=cfg["name"],me=person["name"],messages=messages,rev=cfg["rev"],
             host=self.hub.settings.name,tools=TOOLS,people=[v["name"] for v in self.visitors(rid) if v["phase"]=="joined"],
             agents=[dict(id=a,name="Claude" if a=="claude" else LABELS[a],access=rights.get(a,"ask"),note=notes[rights.get(a,"ask")],
-                         allowed=[k for k in ALLOWED[a] if k not in self.center.blocks(rid).get(a,[])] if rights.get(a)!="deny" else [], granted=cfg["policy"][a] if rights.get(a)!="deny" else [])
+                         allowed=[k for k in ALLOWED[a] if k not in self.center.blocks(rid).get(a,[])] if rights.get(a)!="deny" else [], granted=[k for k in cfg["policy"][a] if k in TOOLS] if rights.get(a)!="deny" else [])
                     for a in cfg["policy"]])
         result["more"]=len(rows)>100
         workspace.annotate(self.db,messages,True)
@@ -400,9 +440,9 @@ class Rooms:
 
     async def edit(self,d):
         check(set(d)<={"room","rev","name","policy","preset","invite","capacity","archived","model","effort",
-              "claudeModel","claudeEffort","neonEffort","fork","initialBlocks"},"無效的房間設定")
+              "claudeModel","claudeEffort","neonEffort","fork","initialBlocks","role"},"無效的房間設定")
         name=label(d.get("name"))
-        policy=validate(d.get("policy"))
+        policy=self.valid(d.get("policy"))
         preset=d.get("preset","custom")
         check(preset=="custom","未知範本")
         invite=d.get("invite",[])
@@ -427,17 +467,19 @@ class Rooms:
         if (model,effort)!=original:
             check("codex" in policy and type(model)==str and type(effort)==str and
                 effort in (await self.catalog_models()).get(model,()),"不支援這組 Codex 模型與推理強度")
+        old_role=old["role"] if old else ""
+        role=room_templates.clean_role(d.get("role",old_role))
         archived=d.get("archived",False)
         check(type(archived)==bool and not (archived and (invite or d.get("capacity"))),"無法邀請至封存房間")
         changed=bool(old and (policy!=old["policy"] or preset!=old["preset"] or archived!=bool(old["archived"])))
         if old: check(d.get("rev")==old["rev"],"房間已有異動，請重開設定")
         else: rid=uid()
         reconfigure=bool(old and original!=(model,effort))
-        if changed or reconfigure or cc!=old_cc or neon!=old_neon: check(not any(k[0]==rid and not t.done() for k,t in self.jobs.items()),"請等本輪回答完成")
+        if changed or reconfigure or cc!=old_cc or neon!=old_neon or role!=old_role: check(not any(k[0]==rid and not t.done() for k,t in self.jobs.items()),"請等本輪回答完成")
         with self.db:
             if not old:
                 self.create(rid,name,policy,preset,archived)
-                for actor,keys in validate(d.get("initialBlocks",{})).items():
+                for actor,keys in validate(d.get("initialBlocks",{}),self.own.keys()).items():
                     check(actor in policy and not set(keys).intersection(policy[actor]),"範本有矛盾的權限，請調整後重試")
                     self.db.executemany("INSERT INTO capability_blocks VALUES(?,?,?)",((rid,actor,k) for k in keys))
                 if d.get("fork"):workspace.fork(self.db,d["fork"],rid)
@@ -462,9 +504,10 @@ class Rooms:
             self.db.execute("INSERT OR REPLACE INTO claude_prefs VALUES(?,?,?)",(rid,*cc))
             if "neon" in policy:
                 self.db.execute("INSERT OR REPLACE INTO neon_prefs VALUES(?,?)",(rid,neon))
+            room_templates.keep_role(self.db,rid,role)
             links=[self.issue(rid,n) for n in invite]
             if d.get("capacity"):links.append(self.issue_link(rid,d["capacity"]))
-        if changed: await self.reset(rid)
+        if changed or role!=old_role: await self.reset(rid)
         else:
             if reconfigure:await self.reset(rid,"codex")
             if cc!=old_cc:await self.reset(rid,"claude")
@@ -489,7 +532,7 @@ class Rooms:
         parent=d.get("parent")
         check(parent is None or isinstance(parent,str),"不支援的引用")
         if parent and person:check(actor in self.scopes(parent),"只能引用已分享給你的訊息")
-        requests=self.turns.parse(d.get("requests",{}),cfg["policy"])
+        requests=self.turns.parse(d.get("requests",{}),cfg["policy"],bool(person))
         for a,req in requests.items():self.center.check_block(cfg,a,req)
         prev=self.hub.message(mid)
         if prev:
@@ -567,21 +610,22 @@ class Rooms:
                          "neon":(self.neon_sessions,self.neon_engine)}[agent]
         grants=frozenset(cfg["policy"][agent])
         private=isolated or msg["mode"]=="blind"
+        own=self.own.text(broker.keys) if broker else ""
         visible=frozenset(self.active(rid)&self.scopes(msg["id"]))
         # Never let an independent answer read or poison the shared session.
         entry=None if private else sessions.get(rid)
-        if entry and (not entry[0].alive or entry[1:]!=(visible,grants)
+        if entry and (not entry[0].alive or entry[1:]!=(visible,grants,own)
                       or (agent=="neon" and entry[0].effort!=cfg["neonEffort"])):
             await self.reset(rid,agent)
             entry=None
-        s=entry[0] if entry else engine(instructions(grants)+(capabilities.text_instructions(broker.keys) if broker else ""))
+        s=entry[0] if entry else engine(instructions(grants,[v for k,v in self.own.titles().items() if k in grants],cfg["role"])+(capabilities.text_instructions(broker.keys,own) if broker else ""))
         try:
             if not entry:
                 if agent=="claude":s.choice,s.effort=cfg["claudeModel"],cfg["claudeEffort"]
                 elif agent=="codex":s.choice,s.effort=cfg["model"],cfg["effort"]
                 else:s.effort=cfg["neonEffort"]
                 await s.start()
-                if not private: sessions[rid]=(s,visible,grants)
+                if not private: sessions[rid]=(s,visible,grants,own)
             result=await broker.text_turn(s,prompt,images) if broker else await s.ask(prompt,images)
             result.update(session=hash_key(s.thread).hex()[:12])
             return result
@@ -624,7 +668,7 @@ class Rooms:
                     res=await self.stream_turn(turn_cfg,msg,prompt,a,isolated,broker,images)
                     answer=res.pop("body")
                     if links:res["links"]=links
-                    if broker.used:res["tools"]=list(dict.fromkeys(TOOLS[k] for k in broker.used))
+                    if broker.used:res["tools"]=list(dict.fromkeys((TOOLS|self.own.titles()).get(k,"自己的工具") for k in broker.used))
                     if broker.review:decision="review"
                     new=uid()
                     with self.db:
@@ -681,6 +725,7 @@ class Rooms:
             if op=="library":return workspace.library(self,d)
             if op in ("mark","notify","dismiss","amend","erase"):return workspace.mutate(self,d)
             if op in ("trashRooms","restoreRooms","purgeRoom"):return await room_trash.change(self,d)
+            if op in ("saveTemplate","removeTemplate"):return room_templates.change(self,d)
             if op=="edit": return await self.edit({k:v for k,v in d.items() if k!="action"})
             rid=d.get("room")
         cfg=self.config(rid)

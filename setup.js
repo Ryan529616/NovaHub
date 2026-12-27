@@ -9,7 +9,17 @@ export const notices={
   social:{title:'把 LINE、Instagram、Messenger、Threads 的來訊收進來',
     does:'Agent Hub 會讀取 Windows 通知，並在背景開啟 Instagram、Messenger 和 Threads 的官方網頁查看收件匣。LINE 逐則同步是另外選用的，會以非官方的方式登入，占用一台裝置。',
     risk:'這些都不是官方提供的連接方式。LINE 的條款禁止用程式操作，其他平台也可能限制，你的帳號可能因此被限制或停用。',
-    keeps:'只讀取，不會替你回覆。來訊加密存在這台電腦，關閉時會連同登入狀態一起刪除。'}
+    keeps:'不會替你回覆。Hub 在這台電腦加密保存來訊。關閉來源會清除該來源的來訊與提醒，借用的 Relay 登入狀態會保留。'}
+}
+export const enNotices={
+  direct:{title:'Chat directly with Dot, Duet and Muse',
+    does:'Agent Hub uses signed-in ChatGPT, Claude and Muse web pages in the background to send your messages and collect replies. It also checks the same conversation in the desktop apps, including saved Muse history, every five minutes.',
+    risk:'These integrations are unofficial. OpenAI and Anthropic restrict web automation. Your account could be restricted or suspended.',
+    keeps:'Sign-ins stay on this PC. Turning this off keeps messages already received.'},
+  social:{title:'Bring LINE, Instagram, Messenger and Threads into one inbox',
+    does:'Reads Windows notifications and the official Instagram, Messenger and Threads web inboxes in the background. Optional LINE pairing uses an unofficial sign-in and takes up one device slot.',
+    risk:'These connections are unofficial. LINE prohibits automation and other services may restrict it. Your account could be restricted or suspended.',
+    keeps:'Hub does not reply for you. Previews are encrypted on this PC. Turning off a source clears its saved Hub previews and reminders. Shared Relay sign-ins are retained.'}
 }
 export const coders={
   claude:{name:'Claude Code',plan:'用你的 Claude 訂閱',site:'https://code.claude.com/docs/en/setup'},
@@ -17,10 +27,11 @@ export const coders={
   neon:{name:'Neon',plan:'用你的 Google 帳號，透過 Antigravity CLI',site:'https://antigravity.google/docs/getting-started?tab=cli'}
 }
 const words={ok:'已登入',login:'還沒登入',api:'目前用 API key，會另外計費',missing:'還沒安裝'}
-export function coderState(id,programs){
+export function coderState(id,programs,en=false){
+  const labels=en?{ok:'Signed in',login:'Not signed in',api:'API key detected, separate charges may apply',missing:'Not installed'}:words
   const state=programs?.[id]
-  if(!state)return {text:'檢查中…',tone:'idle'}
-  return {text:id==='neon'&&state==='ok'?'已安裝':words[state]||'狀態不明',tone:state==='ok'?'ok':state==='missing'?'idle':'warn',
+  if(!state)return {text:en?'Checking…':'檢查中…',tone:'idle'}
+  return {text:id==='neon'&&state==='ok'?(en?'Installed':'已安裝'):labels[state]||(en?'Unknown':'狀態不明'),tone:state==='ok'?'ok':state==='missing'?'idle':'warn',
     action:state==='missing'?'install':state==='ok'?'':'login'}
 }
 // Which agents can answer right away in the first room.

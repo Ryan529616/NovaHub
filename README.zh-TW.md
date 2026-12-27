@@ -1,0 +1,164 @@
+# Agent Hub
+
+[English](README.md) · [30 秒展示](docs/agent-hub.mp4) · [已發布版本](https://github.com/Ryan529616/agent-hub/releases)
+
+**一個收件匣，看完 LINE、Instagram、Messenger 和 Threads 的來訊。**
+
+朋友在 LINE 改了讀書會時間，又有人在 IG 問週末行程。你可以在 Windows 上一起看完，替其中一段對話設提醒，再回到剛才寫了一半的工作。社群和 AI 各有自己的清單與排序。
+
+> [下載 Windows 版 v0.2.0](https://github.com/Ryan529616/agent-hub/releases/tag/v0.2.0)。社群功能預設關閉，連接方式非官方，可能有帳號風險。回覆請使用原平台。展示影片使用開發版畫面，人物和訊息皆為虛構。
+
+![四個平台的來訊和單一對話預覽](docs/social-inbox.png)
+
+## 先試試收件匣
+
+1. 在桌面程式左側選「收件匣」。第一次使用請先閱讀說明，自行決定是否啟用。到「通知來源」核對各平台狀態及登入。
+2. 用姓名、訊息片段或平台篩選。點一段來訊只顯示 Hub 已有的內容。Hub 的標記已讀不會回傳原平台，點「開啟」進入原平台則可能送出已讀。
+3. 釘選常用對話，或把要回覆的事放進「稍後」。靜音會停止 Hub 的新訊息提示，未讀數仍保留。提醒在 Hub 運作時顯示，逾時的項目會留到你按「完成」或該筆紀錄被清除。
+4. 按左上角返回，繼續原來的工作。切換工作區時會保留輸入框和閱讀位置。左下角語言鍵可切換收件匣、首次設定與主要聊天操作的中英文，部分進階設定仍使用繁體中文。
+
+### 需要時才請 AI 幫忙
+
+選「整理來訊」或「整理或擬回覆」，可準備摘要、回覆或約定的提問草稿。預設不選取任何來訊，每次最多選 10 則。顯示名稱要另外勾選，內文本身仍可能有個資。只有數量的通知無法選取。
+
+先預覽並編輯，再自行複製到系統剪貼簿，或選擇已連接的私人 AI、無訪客與邀請且未授權工具的單一 AI 聊天室。確認後只填入空白輸入框，這種草稿只留在記憶體。按下送出，AI 服務才會收到內容，Hub 也會留下對話紀錄。要分享給朋友，請自己回到原平台操作。
+
+「建立行程」可依本機時區手動填寫資料，下載 `.ics` 檔後自行匯入，不會寄邀請。社群預覽可能缺漏，Hub 不會據此判定你是否已回覆。
+
+## 其他功能
+
+![在同一個房間問 Claude Code 和 Codex](docs/room.png)
+
+- 開一個房間，用 @ 決定問 Claude Code、Codex 還是 Neon。選「獨立回答」會分開問，等你按下才一起揭曉。
+- 直接和 Dot、Duet、Muse 對話，也可以開共享頻道，讓他們看過彼此的回答再討論一輪（要自己開啟，見下方）。
+- 附圖片、PDF 和文字檔，每個房間可以分別決定 AI 能用哪些工具，也能接上自己的 MCP 伺服器（見下方）。
+- 在左側加上自己的頁面（見下方）。
+- 把常用的 AI、工具和回答方式存成範本，開新房間時直接套用。
+- 用手機打開同一個 Agent Hub，或邀請朋友進某一個房間（要自己開啟，見下方）。
+- 版面可以拉寬、收合、換位置，有亮色和暗色。每個 AI 的頭像都能換成自己的圖片。
+
+## 安裝
+
+需要 64 位元的 Windows 11，或 Windows 10 1809 以後的版本（目前只在 Windows 11 上測過）。
+
+1. 從[發布頁](https://github.com/Ryan529616/agent-hub/releases/tag/v0.2.0)下載 `Agent-Hub-0.2.0-setup.exe` 與 `SHA256SUMS.txt`。更新前請先儲存工作並退出 Agent Hub。
+2. 安裝檔未簽章。在 PowerShell 執行 `Get-FileHash .\Agent-Hub-0.2.0-setup.exe -Algorithm SHA256`，與發布頁的雜湊比對。無法確認來源時，請勿執行。
+3. 首次設定可選填稱呼，社群和私人 AI 連線都可以略過。若登入中斷，可從「通知來源」選「繼續登入」，無須先解除連接或清除紀錄。
+
+要在聊天室請以下 AI 回答，請先安裝並登入對應的官方程式。
+
+| 名稱 | 需要 | 用量算在 |
+| --- | --- | --- |
+| Claude Code | [安裝 Claude Code](https://code.claude.com/docs/en/setup) | 你的 Claude 訂閱 |
+| Codex | [安裝 Codex](https://developers.openai.com/codex/cli) | 你的 ChatGPT 方案 |
+| Neon | [安裝 Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli) | 你的 Google 帳號 |
+
+偵測到用 API key 登入的 Claude Code 或 Codex 時不會送出，避免另外計費。
+
+## 兩個預設關閉的功能
+
+這兩個功能都不是平台官方提供的連接方式，**帳號可能因此被限制或停用**。第一次開啟時會再說明一次，同意後才會運作，隨時可以關掉。請自己決定要不要用，重要的帳號建議不要開。
+
+**直接和 Dot、Duet、Muse 對話**：在背景開啟 ChatGPT、Claude 和 Muse 的官方網頁，用你登入的帳號送出訊息、讀回回答。連接後每五分鐘也會讀取這台電腦上官方 App 裡的同一段對話，把你在那邊聊的補進來。OpenAI 和 Anthropic 的條款都限制用程式操作網頁。
+
+**收 LINE、Instagram、Messenger、Threads 的來訊**：讀取 Windows 通知，並在背景開啟 Instagram、Messenger 和 Threads 的官方網頁查看收件匣。LINE 逐則同步要另外配對，會占用一台裝置。LINE 的條款禁止用程式操作。這部分只收不回，要回覆請到原本的 App。
+
+Instagram 的逐則同步只涵蓋已載入且可核對的來訊，最近 24 小時的漏訊只能補回一部分。Messenger 等平台可能只提供截短或彙整的預覽。
+
+登入都在各平台自己的視窗完成，Agent Hub 不會要你把密碼填進自己的頁面。
+
+## 接上自己的工具（MCP）
+
+到「設定與工具 → 工具 → 自己接的工具」，貼上 MCP 伺服器的網址、啟動指令，或說明文件裡的 `mcpServers` 設定。
+
+- 按「接上」之前會先列出要執行的指令或要連的網址，以及會交給它哪些金鑰。這時還沒有執行任何東西。
+- 以指令啟動的伺服器會用你的 Windows 帳號執行，只接你信任的程式。網址必須是 `https`，本機位址除外。
+- 每個房間預設都是「先詢問」，可以改成自動或禁止。沒有標明只讀的工具每次都會問。房間裡的朋友提問時，一定要你同意才會用到你的工具。
+- Claude Code、Codex 和 Neon 能用這些工具。Dot、Duet、Muse 不行。
+- 目前不支援需要在瀏覽器登入（OAuth）的伺服器。
+
+## 加上自己的頁面
+
+到「設定與工具 → 頁面」，貼上擴充資料夾的位置，或 [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) 伺服器的網址、啟動指令。加入後會出現在左側，也可以隨時隱藏或移除。
+
+- 按「加入」之前會先列出要執行的指令，以及作者說它會讀取和改動什麼。這時還沒有執行任何東西。Agent Hub 沒辦法檢查作者說的是不是真的，擴充的程式會用你的 Windows 帳號執行，只加你信任的。
+- 頁面放在隔離的框架裡，看不到你的對話、設定和其他頁面，只能找自己的程式，以及它事先列出的網站。
+- 頁面不能自己開啟連結，要你點了才會開。
+
+自己做一個：
+
+1. 寫一個 MCP 伺服器，讓其中一個不需要參數的工具用 `_meta.ui.resourceUri` 指到 `ui://` 開頭的頁面。頁面的格式和溝通方式照 MCP Apps，要做成單一個 HTML。
+2. 在資料夾裡放一份 [MCPB](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md) 的 `manifest.json`，啟動指令寫在 `server.mcp_config`，路徑可以用 `${__dirname}`。圖示用 `icon` 指到 SVG 或 PNG。
+
+Agent Hub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄位，都可以不寫：
+
+| 位置 | 內容 | 用途 |
+|---|---|---|
+| `manifest.json` 的 `_meta` | `{"reads": ["…"], "changes": ["…"]}` | 加入前顯示的說明 |
+| 工具結果的 `_meta` | `{"unread": 3}` | 左側按鈕上的未讀數。有給過一次之後，Agent Hub 每 30 秒會再呼叫開啟頁面的工具 |
+| 頁面收到的 `hostContext` | `{"shown": false}` | 切到別的地方時頁面不會關掉，用這個判斷現在有沒有顯示 |
+
+## 聊天室範本和回答方式
+
+新增或管理聊天室時，可以寫一段「回答方式」，例如「你是英文老師，先指出錯誤，再給改寫」。Claude Code、Codex 和 Neon 會照做，Dot、Duet、Muse 不會。
+
+到「設定與工具 → 聊天室範本」可以新增範本，或把目前的聊天室存成範本。範本會記住 AI、工具權限、模型和回答方式，不含朋友和對話。有範本之後，新增聊天室的最上面就會出現。
+
+## 用手機打開
+
+在「設定與工具 → 手機」開啟，預設關閉。連線走 [Tailscale](https://tailscale.com/download) 的私人網路，電腦和手機都要安裝，並登入同一個帳號。
+
+- 只有你在電腦上選的 iPhone、iPad 或 Android 裝置進得來。每個要求都會核對是哪一台裝置、哪一個帳號。
+- 登入、換頭像、接工具，以及手機和邀請這兩頁的設定，只能在電腦上改。社群來訊也只在電腦上看得到。
+- 電腦要開著，Agent Hub 要在執行。
+- 第一次使用時，Tailscale 可能會要你到它的網頁同意開啟 HTTPS。這台電腦在 Tailscale 上的名稱會列入公開的憑證紀錄。
+
+## 邀請朋友
+
+在「設定與工具 → 邀請朋友」開啟，預設關閉。朋友用瀏覽器打開邀請連結就能進到那一個房間，只看得到加入之後的訊息。
+
+- 網址有兩種來源：Tailscale 的 Funnel，朋友不用裝 Tailscale；或是你自己的 `https` 網址，把它轉到 `http://127.0.0.1:8781`，轉送時要保留原本的 `Host`。
+- 開啟後，網路上的人都連得到這個網址，沒有邀請連結就進不了房間。
+- Funnel 只能用 443、8443、10000 三個連接埠。Agent Hub 會挑沒有人用的，不會改動你原本的 Tailscale 設定。
+- 關閉時，朋友會離開，所有邀請連結都作廢。只是關掉 Agent Hub 不會影響邀請，下次打開會繼續。
+
+## 資料放在哪裡
+
+- 預設資料目錄是 `%LOCALAPPDATA%\AgentHub`。若在本機明確選用既有的 Relay 登入環境，兩邊會共用該登入狀態。解除連接時會保留該外部環境。
+- 社群來訊、提醒和頭像快取使用 Windows 帳號加密，停用個別來源會清除該來源的 Hub 紀錄。複製的提問和下載的行事曆檔案不受此保護。
+- 你送給某個 AI 的內容，會經由該公司的官方程式或網頁送到那家公司。
+- LINE 的登入狀態和自己接的工具的金鑰，都用 Windows 帳號加密。聊天室的對話存在一般的 SQLite 檔案，沒有加密。
+- 從 Windows 的「已安裝的應用程式」移除時，會問要不要一起刪掉資料，預設是保留。
+
+## 從原始碼建置
+
+需要 Windows、[python.org](https://www.python.org/downloads/windows/) 的 Python 3.14、Node.js、Go、.NET Framework 4.8 的開發工具、Windows SDK 10.0.22621、NuGet 套件 `Microsoft.Web.WebView2` 1.0.3719.77 和 Inno Setup 6。
+
+```powershell
+git clone https://github.com/Ryan529616/agent-hub
+cd agent-hub
+npm ci
+npm run build
+git clone https://github.com/beeper/line ..\line
+git -C ..\line checkout 0b3e569368023ea1e27dedc1f5943fef7ac72323
+.\LineReader\build.ps1 -Upstream ..\line
+python installer\pack.py
+```
+
+成品在 `out`。`LineReader.exe` 換過之後，要把新的 SHA-256 填進 `HubDesktop\LineTiming.cs`，桌面程式只會執行它認得的那一個。
+
+不打包也能直接跑：安裝 `requirements.txt` 的套件、建好頁面後執行 `python server.py`，再打開 `http://127.0.0.1:8780`。社群來訊需要桌面程式。
+
+測試：
+
+```powershell
+python -m pip install pytest -r requirements.txt
+python -m pytest --ignore=out --ignore=node_modules
+node --test "test_*.mjs"
+```
+
+`LineReader.exe` 裡另有一個要在文字視窗逐次確認才會送出的 `send` 指令，Agent Hub 沒有使用，只呼叫 `find`、`read` 和 `pair-ui`。
+
+## 授權
+
+[MIT](LICENSE)。用到的其他專案列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Agent Hub 和 Anthropic、OpenAI、Google、Meta、LINE 都沒有關係。Dot、Duet、Muse 的預設頭像不在這個專案裡，是使用時從你電腦上的 ChatGPT App 和 Claude、Muse 的官方網頁讀出來的。

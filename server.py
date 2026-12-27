@@ -3,7 +3,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import socket
 import sys
 import threading
 
@@ -11,21 +10,22 @@ import attachments
 import faces
 from uploads import MissingUpload
 
-import uvicorn
 from starlette.applications import Starlette
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, Mount
 from starlette.staticfiles import StaticFiles
 from hub import AGENTS, Hub, check
-from rooms import guest_app, Rooms
-from settings import DATA, GUEST_PORT, HOME, PORT, ROOT
+from listening import Port, local_guard
+from outside import Outside
+from phone import SETUP
+from rooms import Rooms
+from settings import DATA, HOME, PORT, ROOT
 from setup import Setup
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
-def web_app(hub, port=PORT, classroom=None):
-    setup=Setup(hub)
+def web_app(hub, port=PORT, classroom=None, outside=None):
+    setup=Setup(hub,classroom,outside)
     # Only the owner on this computer may enter Community as the desktop operator.
     # The guest application deliberately omits this route.
     from community.desktop import CommunityOwner
@@ -37,6 +37,7 @@ def web_app(hub, port=PORT, classroom=None):
         check(0<=before<2**63,"無效的訊息位置")
         state=hub.state(room, before)
         if isinstance(classroom,Rooms): classroom.decorate(state,room)
+        state["outside"]=outside.states() if outside else {}
         # Older desktop tabs used nativeOrigin to add a badge to every imported
         # bubble. Keep provenance available only to the message details panel.
         for item in state["messages"]:
@@ -70,7 +71,10 @@ def web_app(hub, port=PORT, classroom=None):
             check(isinstance(agent,str) and agent in hub.companions,"無效的 Agent")
             return JSONResponse(hub.companions[agent].owner(data))
         if action=="dot-native":return JSONResponse(hub.direct.owner(data))
-        if action=="setup":return JSONResponse(await setup.action(data))
+        if action=="setup":
+            check(not req.scope.get("phone") or data.get("op") in SETUP,"這項設定請在電腦上改")
+            return JSONResponse(await setup.action(data))
+        if action=="pages":return JSONResponse(await hub.own.pages.request(data))
         if isinstance(classroom,Rooms):
             if action=="codex-models":return JSONResponse(await classroom.catalog_models())
             if action=="claude-models":return JSONResponse(await classroom.catalog_claude())
@@ -112,13 +116,17 @@ def web_app(hub, port=PORT, classroom=None):
         data=path.read_bytes()
         return Response(data,media_type=faces.kind(data))
 
+    async def page(req):
+        html,rules=await hub.own.pages.html(req.path_params["key"])
+        return Response(html,media_type="text/html",headers={"Content-Security-Policy":rules})
+
     async def events(req):
         async def notices():
             version = -1
             while True:
-                current=(hub.db.total_changes,hub.settings.version,setup.version,hub.direct.version,hub.mirror.version,
+                current=(hub.db.total_changes,hub.settings.version,setup.version,hub.own.pages.version,hub.direct.version,hub.mirror.version,
                          tuple(c.version for c in hub.companions.values()),
-                         classroom.presence.version if isinstance(classroom,Rooms) else 0)
+                         classroom.presence.version if isinstance(classroom,Rooms) else 0,outside.version if outside else 0)
                 if version!=current:
                     version = current
                     yield f"data: {hub.db.total_changes}\n\n"
@@ -130,6 +138,8 @@ def web_app(hub, port=PORT, classroom=None):
             try:
                 hub.direct.tick()
                 hub.uploads.expire()
+                await hub.own.rest()
+                hub.own.pages.look()
                 if isinstance(classroom,Rooms):
                     classroom.presence.expire()
                     await classroom.expire()
@@ -153,10 +163,11 @@ def web_app(hub, port=PORT, classroom=None):
             setup.stop()
             for job in (task,background,*natives):job.cancel()
             await asyncio.gather(task,background,*natives,return_exceptions=True)
+            await hub.own.stop()
 
     app = Starlette(routes=[
         Route("/health", lambda r: JSONResponse({"service":"agent-hub","version":VERSION})),
-        Route("/events",events), Route("/face/{who}",face), Route("/face/dot/{look}",face),
+        Route("/events",events), Route("/face/{who}",face), Route("/face/dot/{look}",face), Route("/page/{key}",page),
         Route("/hub/community",community.__call__,methods=["POST"]),
         Route("/hub/state",get_state), Route("/hub/find",search),
         *([Route("/hub/class",classroom.endpoint,methods=["POST"])] if classroom else []),
@@ -165,41 +176,6 @@ def web_app(hub, port=PORT, classroom=None):
         Mount("/", StaticFiles(directory=ROOT/"dist",html=True,check_dir=False))], lifespan=lifespan)
 
     return local_guard(app,port)
-
-def local_guard(app,port,public_origin=None):
-    async def local_only(req, next_call):
-        host=req.headers.get("host","")
-        remote=port==GUEST_PORT and public_origin and "https://"+host==public_origin
-        valid = bool(remote) or host in (f"127.0.0.1:{port}",f"localhost:{port}")
-        origin=public_origin if remote else f"http://{host}"
-        if remote and req.method in ("GET","HEAD"):
-            valid &= req.url.path in ("/","/orbit.svg") or req.url.path.startswith("/assets/")
-        else:
-            valid &= req.headers.get("origin","" if remote else origin)==origin
-            valid &= req.headers.get("sec-fetch-site","none") in ("same-origin","none")
-        if req.url.path.startswith("/hub/"):
-            valid &= req.headers.get("x-agent-hub")=="1"
-        if not valid:
-            return JSONResponse({"error":"此入口不接受這個請求"},403)
-        try:
-            res=await next_call(req)
-        except ValueError as exc:
-            return JSONResponse({"error":str(exc)},400)
-        picture=req.url.path.startswith("/face/") and res.status_code==200  # its address changes with every new picture
-        res.headers.update({"Cache-Control":"private, max-age=31536000, immutable" if picture else "no-store","X-Content-Type-Options":"nosniff",
-             "Referrer-Policy":"no-referrer","Cross-Origin-Resource-Policy":"same-origin",
-             "Content-Security-Policy":"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"})
-        return res
-    app.add_middleware(BaseHTTPMiddleware,dispatch=local_only)
-    return app
-
-
-class Listener(uvicorn.Server):
-    # Signal handling belongs to the group of loopback listeners.
-    @contextlib.contextmanager
-    def capture_signals(self):
-        yield
-
 
 async def closing():
     """The desktop app starts this service and holds its input open. When the app ends, so does the service."""
@@ -218,29 +194,22 @@ async def serve():
     hub=Hub(DATA)
     if not hub.settings.agreed("direct"):Setup(hub).all_off()
     classroom=Rooms(hub)
-    apps={PORT:web_app(hub,classroom=classroom)}
-    if classroom.public_origin:
-        apps[GUEST_PORT]=local_guard(guest_app(classroom,ROOT),GUEST_PORT,classroom.public_origin)
-    servers,sockets=[],[]
+    outside=Outside(hub,classroom)
+    outside.app=web_app(hub,classroom=classroom,outside=outside)
+    door=None
     try:
-        for port,app in apps.items():
-            sock=socket.socket()
-            sockets.append(sock)
-            # Windows would let a second program share the port. This one must be the only listener.
-            sock.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
-            sock.bind(("127.0.0.1",port))
-            servers.append(Listener(uvicorn.Config(app,host="127.0.0.1",port=port,proxy_headers=False,
-                access_log=False,log_level="warning",log_config=None,timeout_graceful_shutdown=2)))
-        jobs=[asyncio.create_task(s.serve(sockets=[sock])) for s,sock in zip(servers,sockets)]
+        door=Port(outside.app,PORT,"auto")
+        opening=asyncio.create_task(outside.start())
         requested=asyncio.create_task(closing())
-        done,_=await asyncio.wait([*jobs,requested],return_when=asyncio.FIRST_COMPLETED)
-        for s in servers:s.should_exit=True
-        await asyncio.gather(*jobs)
-        if requested not in done:raise RuntimeError("An Agent Hub listener stopped unexpectedly")
+        done,_=await asyncio.wait([door.task,requested],return_when=asyncio.FIRST_COMPLETED)
+        opening.cancel()
+        await asyncio.gather(opening,return_exceptions=True)
+        if requested not in done:raise RuntimeError("The Agent Hub listener stopped unexpectedly")
     finally:
+        await outside.stop()
+        if door:await door.close()
         await classroom.close()
         hub.close()
-        for sock in sockets:sock.close()
 
 
 if __name__=="__main__":
