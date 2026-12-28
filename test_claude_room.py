@@ -141,6 +141,9 @@ def test_multi_room_claude(tmp_path,isolated_cli):
     asyncio.run(run())
 
 def test_no_api_fallback(monkeypatch):
+    monkeypatch.setattr(cli, "claude_exe", lambda: None)
+    assert asyncio.run(claude_room.login()) == "missing"
+    monkeypatch.setattr(cli, "claude_exe", lambda: "mock-claude.exe")
     class FakeStatus:
         returncode=0
         async def communicate(self):

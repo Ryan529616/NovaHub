@@ -43,6 +43,7 @@ jobs:
           path: |
             out/Agent-Hub-*-setup.exe
             out/SHA256SUMS.txt
+            out/payload-manifest.json
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -68,4 +69,5 @@ jobs:
           subject-path: |
             dist/Agent-Hub-*-setup.exe
             dist/SHA256SUMS.txt
+            dist/payload-manifest.json
           create-storage-record: false

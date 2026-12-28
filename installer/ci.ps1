@@ -42,4 +42,8 @@ $file=Get-Item -LiteralPath "out\$name"
 if($file.VersionInfo.ProductVersion.Trim() -ne $version){throw 'Incorrect Windows version'}
 if((Get-Content out\SHA256SUMS.txt -Raw).Trim() -cne ((Get-FileHash $file.FullName).Hash.ToLowerInvariant()+'  '+$name)){throw 'Checksum mismatch'}
 if(Get-ChildItem -LiteralPath 'out\Agent Hub' -File -Recurse |Where-Object Extension -in '.dpapi','.db','.sqlite','.sqlite3','.log','.use-relay','.pfx','.pem','.key'){throw 'Unexpected personal files'}
+$root=(Resolve-Path -LiteralPath 'out\Agent Hub').Path
+Get-ChildItem -LiteralPath $root -File -Recurse | ForEach-Object {
+    [ordered]@{path=[IO.Path]::GetRelativePath($root,$_.FullName);sha=(Get-FileHash -LiteralPath $_.FullName).Hash}
+} | ConvertTo-Json | Set-Content -LiteralPath out/payload-manifest.json -Encoding utf8NoBOM
 Write-Output "Verified Windows package $version"
