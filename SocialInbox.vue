@@ -1,6 +1,7 @@
 <script setup>
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
 import {english,tr} from './language'
+import DataManager from './DataManager.vue'
 import SocialAssist from './SocialAssist.vue'
 import {dueReminders,socialGroups,localDateInput,brief} from './socialWorkspace'
 import {Pin,PinOff,BellOff,BellRing,AlarmClock,Ellipsis,Sparkles,CornerUpLeft,ShieldCheck} from 'lucide-vue-next'
@@ -14,7 +15,7 @@ import {startInInbox,preferInbox} from './inboxStart'
 import {notices,enNotices} from './setup'
 import {socialTimeline,recentSenders,conversationId,socialTimeHint,linePreviewNote,instagramCount,visibleUpdates,notificationText} from './socialDisplay'
 const socialNotice=computed(()=>(english.value?enNotices:notices).social)
-const props=defineProps({demo:Boolean,collapsed:Boolean,tasks:Number,api:Function,active:Boolean,destinations:{type:Array,default:()=>[]}})
+const props=defineProps({demo:Boolean,meta:Object,collapsed:Boolean,tasks:Number,api:Function,active:Boolean,destinations:{type:Array,default:()=>[]}})
 const host=props.demo?null:window.chrome?.webview
 const apps={
   instagram:{name:'Instagram',icon:Instagram},line:{name:'LINE',icon:MessageCircle},
@@ -23,6 +24,7 @@ const apps={
 const states=computed(()=>english.value?{starting:'Connecting to Windows notifications…',denied:'Notification access is off.',limited:'Not all sources could be identified.',error:'Notifications temporarily unavailable.',paused:'All sources are paused.'}:{starting:'正在連接 Windows 通知中心…',denied:'Windows 還沒允許 Agent Hub 讀取通知。',
   limited:'目前無法核對瀏覽器的通知來源，僅顯示可辨識的應用程式。',error:'暫時讀不到通知，稍後會自動重試。',paused:'所有來源已暫停。'})
 const packet=ref(props.demo?createDemo(english.value):null),panel=ref(null),dock=ref(null),settings=ref(false),selected=ref(''),alert=ref(null)
+const managing=ref(false),manager=ref(null)
 const rows=computed(()=>(packet.value?.items||[]).filter(x=>!x.ignored))
 const ignored=computed(()=>(packet.value?.items||[]).filter(x=>x.ignored))
 const now=ref(new Date())
@@ -37,7 +39,7 @@ const actionTitle=item=>english.value?(item.ignored?'Keep':item.explicitKeep?'Re
 function setRule(item){
   command('rule:'+(item.ignored?'keep':item.explicitKeep?'auto':'ignore')+':'+item.key)
 }
-const emit=defineEmits(['toggle','summary','tasks','feedback','show','close','due','prepare','demo'])
+const emit=defineEmits(['toggle','summary','tasks','feedback','show','close','due','prepare','demo','return-settings'])
 const counts=computed(()=>Object.fromEntries(Object.keys(apps).map(id=>[id,rows.value.filter(x=>x.source===id&&x.unread).length])))
 const online=ref(navigator.onLine!==false)
 const health=computed(()=>Object.fromEntries(Object.keys(apps).map(id=>[id,
@@ -150,7 +152,7 @@ watch(()=>!proposed.value?null:assistItems.value.map(i=>[i.key,i.title,summary(i
   if(proposed.value&&before&&JSON.stringify(items)!==JSON.stringify(before)){proposed.value='';destination.value=''}
 })
 watch(()=>props.active,on=>{
-  if(!on){endAssist();clearPeek();extra.value=remindCard.value=editIdentity.value=false;settings.value=false}
+  if(!on){managing.value=false;endAssist();clearPeek();extra.value=remindCard.value=editIdentity.value=false;settings.value=false}
   else {hide();dueToast.value=false;refreshClock()}
   reportImages()
 })
@@ -336,10 +338,11 @@ function open(source='',id='',reset=false){
   reportImages()
 }
 function search(){
-  if(!agreed.value)return
+  if(!agreed.value||managing.value)return
   back();nextTick(()=>searchBox.value?.focus())
 }
 function escape(){
+  if(managing.value){manager.value?.back();return}
   if(proposed.value){proposed.value='';return}
   if(assist.value){endAssist();return}
   if(extra.value||editIdentity.value||remindCard.value){extra.value=editIdentity.value=remindCard.value=false;return}
@@ -352,10 +355,14 @@ function showSettings(){
   endAssist();clearPeek();settings.value=true;opened.value='';extra.value=remindCard.value=editIdentity.value=false
 }
 function updateIdle(){
-  return !assist.value&&!proposed.value&&!remindCard.value&&!editIdentity.value&&
+  return !managing.value&&!assist.value&&!proposed.value&&!remindCard.value&&!editIdentity.value&&
     !deciding.value&&!peek.value?.pending&&!packet.value?.signing
 }
-defineExpose({open,escape,search,updateIdle,openSources:()=>{open();showSettings()},problem:text=>{transferError.value=text}})
+function openData(){
+  if(!host||!packet.value||props.demo)return
+  open();showSettings();managing.value=true
+}
+defineExpose({open,escape,search,updateIdle,openData,openSources:()=>{open();showSettings()},problem:text=>{transferError.value=text}})
 function markThread(){
   const item=threadHead.value
   if(!item)return
@@ -367,6 +374,7 @@ function markList(){
   command(selected.value?'read-source:'+selected.value:'read')
 }
 function receive({data}){
+  if(data?.type==='hub-clean-result'){manager.value?.done(data);return}
   if(data?.type==='hub-inbox-checks-v1'){
     if(acceptPulse(packet.value,data))refreshClock()
     return
@@ -470,7 +478,8 @@ onUnmounted(()=>{
   </Teleport>
   <Teleport v-if="packet" to="#owner-social" :disabled="demo">
     <section ref="panel" class="mail-desk" :class="{'has-reader':!!threadHead||!!assist}" :aria-label="tr('社群收件匣','Social inbox')">
-      <div v-if="!agreed||settings" class="desk-settings">
+      <DataManager v-if="managing&&!demo" ref="manager" :packet="packet" :meta="meta" :apps="apps" @command="command" @back="emit('return-settings')"/>
+      <div v-else-if="!agreed||settings" class="desk-settings">
         <div class="desk-head">
           <button class="icon" :aria-label="tr('返回','Back')" @click="agreed?settings=false:emit('close')"><ChevronLeft/></button>
           <h2>{{agreed?tr('通知來源與狀態','Sources & status'):tr('社群收件匣','Social inbox')}}</h2>
@@ -519,7 +528,7 @@ onUnmounted(()=>{
           <label class="inbox-start"><Inbox/><span>{{tr('啟動時先打開社群收件匣','Start in the social inbox')}}</span><input type="checkbox" :checked="startInInbox" @change="preferInbox($event.target.checked)"></label>
         </div>
       </div>
-      <div v-show="agreed&&!settings" class="mail-columns">
+      <div v-show="agreed&&!settings&&!managing" class="mail-columns">
         <section class="inbox-column" :aria-label="tr('對話清單','Conversations')">
           <div class="desk-head">
             <button class="icon leave-inbox" :title="tr('回到原本的工作','Return to workspace')" :aria-label="tr('返回工作區','Back to workspace')" @click="emit('close')"><ChevronLeft/></button>

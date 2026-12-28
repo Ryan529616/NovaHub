@@ -6,7 +6,7 @@ See a change of plans on LINE and a café invite on Instagram in the same list. 
 
 **Try it without an account.** Choose **Try demo** on first launch. Already set up? Open **Settings → Chats & social → Demo mode**. Find the café invite, set a reminder, then pick two messages for a draft.
 
-**[Download for Windows x64 · v0.4.0](https://github.com/Ryan529616/agent-hub/releases/download/v0.4.0/Agent-Hub-0.4.0-setup.exe)** · [Release notes and SHA-256](https://github.com/Ryan529616/agent-hub/releases/tag/v0.4.0) · [35-second demo (MP4)](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub.mp4) · [繁體中文](README.zh-TW.md)
+**[Download for Windows x64 · v0.5.0](https://github.com/Ryan529616/agent-hub/releases/download/v0.5.0/Agent-Hub-0.5.0-setup.exe)** · [Release notes and SHA-256](https://github.com/Ryan529616/agent-hub/releases/tag/v0.5.0) · [35-second demo (MP4)](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub.mp4) · [繁體中文](README.zh-TW.md)
 
 The installer is unsigned. Social connections are optional and unofficial. Review the [account and data risks](#before-you-connect) before signing in.
 
@@ -49,10 +49,10 @@ In the live inbox, choose **Summarize**, **Draft a reply** or **Find plans**, th
 
 ## Get started on Windows
 
-1. Use **64-bit Windows 10 1809 or later**. Tested on Windows 11. Browser connections use Microsoft Edge WebView2. Compare the installer hash with [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.4.0/SHA256SUMS.txt).
+1. Use **64-bit Windows 10 1809 or later**. Tested on Windows 11. Browser connections use Microsoft Edge WebView2. Compare the installer hash with [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.5.0/SHA256SUMS.txt).
 
    ```powershell
-   Get-FileHash .\Agent-Hub-0.4.0-setup.exe -Algorithm SHA256
+   Get-FileHash .\Agent-Hub-0.5.0-setup.exe -Algorithm SHA256
    ```
 
 2. Choose **Open social inbox**, **Try demo** or **Set up AI chats**. Choosing the inbox sets your start screen. You still decide separately whether to grant notification access. Existing installations keep their previous start behavior.
@@ -73,13 +73,23 @@ Change language, appearance and sounds in **Settings → General**. Some advance
 <details>
 <summary>Upgrading from 0.2.0 or enabling automatic updates</summary>
 
-The original 0.2.0 installer needs one manual upgrade. Save your work, exit Hub from the tray and install 0.4.0 in the same location.
+The original 0.2.0 installer needs one manual upgrade. Save your work, exit Hub from the tray and install 0.5.0 in the same location.
 
 Since 0.3.0, right-click the Windows tray icon and open **軟體更新**. Select **立即檢查更新** for a one-time check or **閒置時自動更新** to opt in. When enabled, Hub checks GitHub on startup and every six hours. Installation waits for two minutes in the tray and an idle service. Jobs, uploads, drafts, sign-ins and other connected clients can delay it.
 
 The updater checks the stable release, filenames, GitHub asset digests and checksum file. These checks rely on the same GitHub release and cannot independently establish publisher identity. A failed installation blocks automatic retries for that version.
 
 </details>
+
+## Manage local data
+
+Open **Settings → Files & storage → Manage data** on the desktop to see the chat database, attachments and each social source. Choose a source before taking an action.
+
+- **Select previews to export** lets you review up to 50 incoming previews and their times. Display names are off by default. The JSON file is plain text. Messages can contain personal details, previews can be incomplete and times can be approximate.
+- **Clear read previews** shows a count before permanent removal. Unread, pinned, muted, scheduled, ignored and explicitly kept entries are protected.
+- **Clear photo cache** leaves text and sign-ins in place. Sync may restore photos or previews still on the platform. Storage estimates exclude sign-in profiles and browser caches.
+
+Temporary failures, missing lists and offline connections retry per source with a delay that grows from about 3 seconds to one minute. Check **Sources & sync status** for sign-in prompts, changes of account or navigation away from the inbox. Reconnecting cannot guarantee that all missed messages are recovered.
 
 ## Before you connect
 
@@ -111,6 +121,16 @@ For AI rooms, install and sign in to [Claude Code](https://code.claude.com/docs/
 The [Traditional Chinese guide](README.zh-TW.md) also covers tool permissions, custom pages, templates, guest invitations and phone access. Phone and guest access are off by default.
 
 </details>
+
+## Verify the Windows build
+
+The v0.5.0 installer is **unsigned on Windows**. The [Actions workflow](.github/workflows/windows.yml) tests, builds and checks the package on Windows. A separate job creates GitHub artifact attestations on version tag pushes. To verify the workflow and tag before installing, use the GitHub CLI.
+
+```powershell
+gh attestation verify .\Agent-Hub-0.5.0-setup.exe -R Ryan529616/agent-hub --signer-workflow Ryan529616/agent-hub/.github/workflows/windows.yml --source-ref refs/tags/v0.5.0 --deny-self-hosted-runners
+```
+
+This is a manual check. The built-in updater checks GitHub asset digests and the SHA-256 file. Publishers with a trusted code-signing certificate in the current user's Windows My store can run `python installer\pack.py --sign-thumbprint <40-hex-digit-thumbprint>` locally. Windows SDK SignTool signs the desktop app, embedded updater, background helpers, history reader and installer. Missing signatures or timestamps fail the signing build. The hash-pinned LINE reader and third-party files keep their original bytes.
 
 ## Build and test
 

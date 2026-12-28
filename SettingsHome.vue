@@ -51,6 +51,7 @@ const groups=computed(()=>[
  ]},
  {id:'files',icon:HardDrive,title:tr('檔案與儲存','Files & storage'),items:[
    option('saved',Bookmark,'收藏','Saved messages','查看已收藏的訊息和資料夾','Browse bookmarks and folders',{view:true}),
+   p.social&&option('manageData',HardDrive,'資料管理','Manage data','查看用量、匯出社群來訊或清理快取','Review storage, export social previews or clear caches',{keywords:'儲存 頭像 清理 快取 下載 管理 資料 export cache photos cleanup storage'}),
    option('files',Files,'檔案','Files','尋找聊天室的附件','Find attachments across chats',{view:true}),
    option('bin',Trash2,'垃圾桶','Trash','還原或永久刪除聊天室','Restore or permanently delete chats',{note:String(p.trash||0)}),
    option('trash',ListChecks,'批次刪除聊天室','Delete multiple chats','選取要移到垃圾桶的聊天室','Select chats to move to Trash',{warning:true})

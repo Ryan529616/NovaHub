@@ -23,7 +23,7 @@ from settings import DATA, HOME, PORT, ROOT
 from setup import Setup
 from update_gate import UpdateGate
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 def web_app(hub, port=PORT, classroom=None, outside=None, updates=None):
     setup=Setup(hub,classroom,outside)

@@ -575,6 +575,7 @@ async function prepare(data){
 function setting(key,fromSettings=false){
  if(key==='demoInbox'){tryDemo();return}
  settingsBack.value=fromSettings&&['dot','profile','phone','guests','pages','center','organize'].includes(key)
+ if(key==='manageData'){close();return socialView.value?.openData()}
  if(key==='sources'){close();return socialView.value?.openSources()}
  if(key==='social'){close();return notifications()}
  if(key==='friends'||key==='providers'){close();return nextTick(()=>showCommunity(key))}
@@ -708,7 +709,7 @@ async function refresh(force=false){
     const prev=items.value.at(-1)?.seq, wasNear=nearEnd()
     const old=allMessages.value
     rooms.value=data.rooms.filter(r=>r.kind!=='demo');agents.value=data.agents;trash.value=data.trash||[]
-    meta.value={inbox:data.inbox||[],health:data.health||{},outbox:data.outbox||[],storage:data.storage||0}
+    meta.value={inbox:data.inbox||[],health:data.health||{},outbox:data.outbox||[],storage:data.storage||0,chatCount:data.chatCount||0,dbBytes:data.dbBytes||0}
     if(!room.value&&!opening&&rid)return go(fallback(rooms.value))
     capabilities.value=data.capabilities||{};toolQueue.value=data.toolQueue||[]
     friends.value=data.friends||[]
@@ -1141,7 +1142,7 @@ onUnmounted(()=>{
     <nav>
       <CommunityDirectory ref="communityDirectory" class="community-nav" v-if="isLocal&&status==='ready'" :collapsed="!communityOpen&&layout.collapsed.includes('community')" @enter="showCommunity"/>
       <div class="chat-nav">
-        <SocialInbox v-if="isLocal" ref="socialView" :api="api" :active="socialOpen" :destinations="destinations" :collapsed="layout.collapsed.includes('social')" :tasks="todo" @toggle="fold('social')" @summary="socialCounts=$event" @tasks="openPanel('inbox')" @feedback="toast" @show="showSocial" @close="hideSocial" @due="dueCount=$event" @prepare="socialDraft" @demo="tryDemo"/>
+        <SocialInbox v-if="isLocal" ref="socialView" :api="api" :meta="meta" @return-settings="hideSocial();openPanel('home',null,true)" :active="socialOpen" :destinations="destinations" :collapsed="layout.collapsed.includes('social')" :tasks="todo" @toggle="fold('social')" @summary="socialCounts=$event" @tasks="openPanel('inbox')" @feedback="toast" @show="showSocial" @close="hideSocial" @due="dueCount=$event" @prepare="socialDraft" @demo="tryDemo"/>
         <section v-for="s in directoryRows" :key="s.id" :data-section="s.id">
           <div class="label">
             <button class="fold" :aria-expanded="!s.closed" @click="fold(s.id)"><ChevronRight/><span class="crop">{{english&&s.id==='rooms'&&s.name==='聊天室'?'Chat rooms':english&&s.id==='direct'&&s.name==='私訊'?'AI chats':s.name}}</span><b v-if="s.closed&&s.unread">{{s.unread}}</b></button>
