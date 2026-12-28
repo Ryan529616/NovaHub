@@ -9,7 +9,10 @@ using System.Web.Script.Serialization;
 // A separate, atomic DPAPI envelope per source. Only retained notifications
 // and matched incoming LINE and IG text, never UIA handles or a whole LINE page.
 sealed class NotificationHistory {
-    internal const int Limit=512;
+    internal const int Limit=512; // Per platform, including list snapshots.
+    const int MaxJson=16777216, MaxBytes=33554432;
+    internal long Removed(string source){return data.ContainsKey(source)?data[source].removed:0;}
+    internal void Evicted(string source,int count){data[source].removed+=count;}
     internal sealed class Entry {
         public string key,title,preview,windowsKey,threadKey,igRecipient;
         public string lineSync,lineId,lineBody;
@@ -47,7 +50,7 @@ sealed class NotificationHistory {
         public Dictionary<string,string> igDisplayNames=new Dictionary<string,string>();
         public List<string> igGroups=new List<string>();
         public List<string> windows=new List<string>();
-        public long last;
+        public long last,removed;
         public long lineSince;
         public bool pauseSync;
         public long instagramSince;
@@ -89,10 +92,10 @@ sealed class NotificationHistory {
         data[source]=new Record();
         if(!File.Exists(file))return;
         try{
-            if(new FileInfo(file).Length>(source=="line"?16777216:4194304))throw new InvalidDataException();
+            if(new FileInfo(file).Length>MaxBytes)throw new InvalidDataException();
             var plain=ProtectedData.Unprotect(File.ReadAllBytes(file),Purpose(source),DataProtectionScope.CurrentUser);
             Record saved;
-            try{saved=new JavaScriptSerializer{MaxJsonLength=source=="line"||source=="instagram"?16777216:4194304}.Deserialize<Record>(Encoding.UTF8.GetString(plain));}
+            try{saved=new JavaScriptSerializer{MaxJsonLength=MaxJson}.Deserialize<Record>(Encoding.UTF8.GetString(plain));}
             finally{Array.Clear(plain,0,plain.Length);}
             if(saved==null||saved.version!=1||saved.entries==null||saved.windows==null||saved.pending==null||
                saved.igNames==null||saved.igDisplayNames==null||saved.igGroups==null||saved.choices==null||
@@ -290,9 +293,11 @@ sealed class NotificationHistory {
             foreach(string k in state.igDisplayNames.Keys.Where(k=>!liveScopes.Contains(k)).ToList())state.igDisplayNames.Remove(k);
             state.igGroups.RemoveAll(k=>!liveScopes.Contains(k));
             state.windows=seen.Where(k=>k.StartsWith(source+"-")).ToList();
-            var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer{MaxJsonLength=source=="line"||source=="instagram"?16777216:4194304}.Serialize(state));
+            var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer{MaxJsonLength=MaxJson}.Serialize(state));
             try{
                 var encrypted=ProtectedData.Protect(bytes,Purpose(source),DataProtectionScope.CurrentUser);
+                // A writer must never replace a usable archive with one the reader rejects.
+                if(encrypted.Length>MaxBytes||state.entries.Count>Limit)throw new InvalidDataException();
                 Directory.CreateDirectory(folder);
                 File.WriteAllBytes(temp,encrypted);
                 if(File.Exists(file))File.Replace(temp,file,null);

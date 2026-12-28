@@ -6,7 +6,7 @@
 
 **不必登入就能試。** 第一次開啟選「先用範例試試」。已經用過 Agent Hub 的人，到「設定 → 聊天與社群 → 示範模式」。先找出咖啡邀約，設個提醒，再挑兩則訊息試著整理行程。
 
-**[下載 Windows x64 版 · v0.5.0](https://github.com/Ryan529616/agent-hub/releases/download/v0.5.0/Agent-Hub-0.5.0-setup.exe)** · [版本說明與 SHA-256](https://github.com/Ryan529616/agent-hub/releases/tag/v0.5.0) · [35 秒繁中示範影片（MP4）](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub-zh-TW.mp4) · [English](README.md)
+**[下載 Windows x64 版 · v0.6.0](https://github.com/Ryan529616/agent-hub/releases/download/v0.6.0/Agent-Hub-0.6.0-setup.exe)** · [版本說明與 SHA-256](https://github.com/Ryan529616/agent-hub/releases/tag/v0.6.0) · [35 秒繁中示範影片（MP4）](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub-zh-TW.mp4) · [English](README.md)
 
 安裝檔尚未簽章。社群連線預設關閉，採非官方方式連接，可能影響帳號使用。登入前請先看[連線風險](#兩個預設關閉的功能)與[資料保存方式](#資料放在哪裡)。
 
@@ -51,10 +51,10 @@
 
 支援 64 位元 Windows 10 1809 以上與 Windows 11，目前已在 Windows 11 測試。網頁連線需要 Microsoft Edge WebView2。
 
-1. 下載[安裝檔](https://github.com/Ryan529616/agent-hub/releases/download/v0.5.0/Agent-Hub-0.5.0-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.5.0/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
+1. 下載[安裝檔](https://github.com/Ryan529616/agent-hub/releases/download/v0.6.0/Agent-Hub-0.6.0-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.6.0/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
 
    ```powershell
-   Get-FileHash .\Agent-Hub-0.5.0-setup.exe -Algorithm SHA256
+   Get-FileHash .\Agent-Hub-0.6.0-setup.exe -Algorithm SHA256
    ```
 
 2. 首次啟動可以打開社群收件匣、試用範例，或設定 AI 聊天室。選社群後，下次會優先開啟收件匣。是否允許讀取通知會另外詢問。升級使用者保留原本的啟動方式。
@@ -80,6 +80,18 @@
 ![設定的一般分頁可直接調整語言、外觀與訊息提示音](docs/settings-zh-TW.png)
 
 </details>
+
+## 從四個收件匣找回一則訊息
+
+在「社群收件匣」搜尋姓名、訊息或多個關鍵字。例如在示範模式搜尋「車」，選中 Instagram 的停車資訊，再用上下箭頭跳到 Threads 的路線建議。每筆結果都能回到它在對話中的位置。可限縮到單一平台、單一對話、未讀或特定期間。已忽略的通知只在「已忽略」中出現。
+
+![v0.6.0 繁中示範模式，跨平台搜尋後定位到 IG 的停車資訊](docs/search-zh-TW.png)
+
+訊息由舊到新排列。開啟對話會定位第一則未讀，往上翻閱時收到新訊息，可按「回到最新」。瀏覽本機紀錄不會打開原平台或送出已讀。
+
+**可搜尋的範圍**是這台電腦保留的社群來訊。每個平台最多 512 筆，包含已讀預覽。超額時優先移除較舊的已讀列表預覽。未讀、釘選和提醒也受容量上限約束。已移除的舊資料不會因升級自動復原。LINE 未確認發話者的列表文字會另行標示，不會當作收到的訊息交給 AI。
+
+在「通知來源與同步狀態 → 同步診斷」查看最近嘗試、上次成功、中斷與恢復、保存量及僅有數量的通知。診斷摘要可以先預覽再複製，含來源、時間和統計，不含姓名、訊息或帳號識別碼。
 
 ## 管理這台電腦上的資料
 
@@ -202,10 +214,10 @@ Agent Hub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄
 
 ## 驗證 Windows 建置來源
 
-v0.5.0 安裝檔尚未經 Windows Authenticode 簽章。GitHub 的[建置流程](.github/workflows/windows.yml)會在 Windows 執行測試、建置並核對安裝檔。推送版本標籤時，獨立工作會建立 GitHub 來源證明。安裝前可用 GitHub CLI 核對工作流程及標籤。
+v0.6.0 安裝檔尚未經 Windows Authenticode 簽章。GitHub 的[建置流程](.github/workflows/windows.yml)會在 Windows 執行測試、建置並核對安裝檔。推送版本標籤時，獨立工作會建立 GitHub 來源證明。安裝前可用 GitHub CLI 核對工作流程及標籤。
 
 ```powershell
-gh attestation verify .\Agent-Hub-0.5.0-setup.exe -R Ryan529616/agent-hub --signer-workflow Ryan529616/agent-hub/.github/workflows/windows.yml --source-ref refs/tags/v0.5.0 --deny-self-hosted-runners
+gh attestation verify .\Agent-Hub-0.6.0-setup.exe -R Ryan529616/agent-hub --signer-workflow Ryan529616/agent-hub/.github/workflows/windows.yml --source-ref refs/tags/v0.6.0 --deny-self-hosted-runners
 ```
 
 這項驗證由使用者執行。內建更新程式仍核對 GitHub 檔案摘要及 SHA-256。發行者若已有受信任的程式碼簽署憑證，可在本機使用 `python installer\pack.py --sign-thumbprint <40位十六進位指紋>`。流程透過 Windows SDK SignTool 選用目前使用者的 My 憑證庫，簽署桌面程式、內嵌更新程式、背景助手、歷史讀取程式和安裝檔，要求有效時間戳記。驗證失敗時停止。雜湊鎖定的 LINE 讀取程式與第三方檔案保留原樣。

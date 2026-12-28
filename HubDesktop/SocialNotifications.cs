@@ -166,6 +166,12 @@ sealed class LineCaption {
 }
 sealed class SocialItem {
     public string key,source,title,preview,avatar;
+    public bool individual {get{return lineId!=null||igId!=null;}}
+    internal SocialItem WithPhoto(string reference){
+        var copy=(SocialItem)MemberwiseClone();
+        copy.avatar=reference;
+        return copy;
+    }
     public string conversation;
     internal bool igRoute;
     internal string igRecipient;
@@ -316,8 +322,28 @@ sealed partial class SocialNotifications {
     readonly Dictionary<string,long> retries=new Dictionary<string,long>();
     internal void Retry(string name,long when){if(when>0)retries[name]=when;else retries.Remove(name);}
     internal bool AccountMismatch(string name){return states.ContainsKey(name)&&states[name]=="account";}
+    sealed class ConnectionCheck {
+        public int consecutive,interruptions;
+        public long lastProblem,recovered;
+        public string reason;
+        internal void Observe(string state,long at){
+            if(state=="ready"){
+                if(consecutive>0)recovered=at;
+                consecutive=0;return;
+            }
+            if(state=="starting"||state=="signingIn")return;
+            if(consecutive++==0)interruptions++;
+            lastProblem=at;
+            switch(state){
+                case "closed":case "offline":case "login":case "route":case "prompt":
+                case "account":case "search":case "empty":case "timeout":reason=state;break;
+                default:reason="error";break;
+            }
+        }
+    }
+    readonly Dictionary<string,ConnectionCheck> checksBySource=new Dictionary<string,ConnectionCheck>();
     internal object ListChecks(){
-        return new {attempts=attempts,successes=successes,retries=retries};
+        return new {attempts=attempts,successes=successes,retries=retries,diagnostics=checksBySource};
     }
     internal object SyncPulse(){
         return new {type="hub-inbox-checks-v1",revision=revision,checks=ListChecks(),lastReceived=history.Last};
@@ -521,12 +547,30 @@ sealed partial class SocialNotifications {
     internal int UnreadFor(string source){
         return rows.Count(x=>x.source==source&&x.unread&&x.ignored==null);
     }
-    internal object Packet(bool pop,bool arrivedNow=false,bool agreed=true,string signing=null){
+    // Send identical avatars once. Prefer recent photos when long histories have many unique faces.
+    internal static SocialItem[] CompactPhotos(IEnumerable<SocialItem> items,List<string> photos){
+        var refs=new Dictionary<string,string>();
+        int remaining=6*1024*1024;
+        return items.Select(item=>{
+            if(String.IsNullOrEmpty(item.avatar))return item;
+            string token;
+            if(!refs.TryGetValue(item.avatar,out token)){
+                if(item.avatar.Length>remaining)return item.WithPhoto(null);
+                remaining-=item.avatar.Length;
+                token="@"+photos.Count;
+                refs[item.avatar]=token;
+                photos.Add(item.avatar);
+            }
+            return item.WithPhoto(token);
+        }).ToArray();
+    }
+    internal object Packet(bool pop,bool arrivedNow=false,bool agreed=true,string signing=null,bool compact=false){
+        var photos=new List<string>();
         rendered=null;
         PrepareConversations();
         var key=arrivedNow&&rows.Any(i=>i.key==arrivalKey&&!i.muted)?arrivalKey:null;
         if(key==null)pop=false;
-        return new {type="hub-social-v1",agreed=agreed,signing=signing,login=Sources.ToDictionary(s=>s,s=>AppHome.SignedIn(s)),revision=++revision,state=State,items=rows.ToArray(),off=disabled.ToArray(),pop=pop,arrival=key,opens=true,sources=states,
+        return new {type="hub-social-v1",agreed=agreed,signing=signing,login=Sources.ToDictionary(s=>s,s=>AppHome.SignedIn(s)),revision=++revision,state=State,items=compact?CompactPhotos(rows,photos):rows.ToArray(),photos=photos,off=disabled.ToArray(),pop=pop,arrival=key,opens=true,sources=states,
             lastReceived=history.Last,checks=ListChecks(),usage=agreed?StorageUsage():null,historyError=history.Error||lineArchive.Error||inboxArchives.Values.Any(p=>p.Error),
             lineSync=SyncStatus(),messengerSync=MessengerStatus(),instagramSync=InstagramStatus()};
     }
@@ -562,8 +606,8 @@ sealed partial class SocialNotifications {
                 other.nativeCount=item.nativeCount;
                 if(item.messengerOrder>0){
                     other.messengerOrder=item.messengerOrder;
-                    other.messengerBody=item.messengerBody;
                 }
+                if(item.messengerBody!=null)other.messengerBody=item.messengerBody;
                 if(item.lineSync=="pending"){
                     other.lineSync=item.lineSync;other.lineBatch=item.lineBatch;other.lineAfter=item.lineAfter;
                 }
@@ -604,19 +648,19 @@ sealed partial class SocialNotifications {
     void Trim(){
         rows.Sort((a,b)=>a.at!=b.at?b.at.CompareTo(a.at):a.messengerOrder!=b.messengerOrder?b.messengerOrder.CompareTo(a.messengerOrder):a.lineOrder!=b.lineOrder?
             b.lineOrder.CompareTo(a.lineOrder):String.CompareOrdinal(a.key,b.key));
-        if(rows.Count>NotificationHistory.Limit){
-            // Restoring old read previews must not evict real notifications.
-            var snapshots=rows.Where(i=>i.listOnly).OrderBy(i=>i.sourceAt)
-                .Take(rows.Count-NotificationHistory.Limit).ToList();
-            foreach(var item in snapshots)rows.Remove(item);
-            foreach(string s in snapshots.Select(i=>i.source).Distinct()){history.Save(s,rows,seen);SyncInboxPhotos(s);}
-            if(snapshots.Any(x=>x.source=="line")&&!history.Error)lineArchive.Sync(rows);
-        }
-        if(rows.Count>NotificationHistory.Limit){
-            var removed=rows.Skip(NotificationHistory.Limit).Select(x=>x.source).Distinct().ToList();
-            rows.RemoveRange(NotificationHistory.Limit,rows.Count-NotificationHistory.Limit);
-            foreach(var source in removed){history.Save(source,rows,seen);SyncInboxPhotos(source);}
-            if(removed.Contains("line")&&!history.Error)lineArchive.Sync(rows);
+        if(rows.Count<=NotificationHistory.Limit)return;
+        foreach(var group in rows.GroupBy(x=>x.source).ToArray()){
+            int excess=group.Count()-NotificationHistory.Limit;
+            if(excess<=0)continue;
+            // Reclaim old read snapshots first. Keep capacity and eviction counters independent.
+            var discard=new HashSet<SocialItem>(group.OrderBy(x=>x.unread&&x.ignored==null?3:
+                x.remindAt>0||x.pinned?2:x.listOnly||x.ignored!=null?0:1)
+                .ThenBy(x=>MessageTime(x)).ThenBy(x=>x.at).Take(excess));
+            rows.RemoveAll(discard.Contains);
+            history.Evicted(group.Key,discard.Count);
+            history.Save(group.Key,rows,seen);
+            SyncInboxPhotos(group.Key);
+            if(group.Key=="line"&&!history.Error)lineArchive.Sync(rows);
         }
     }
     static bool PlatformLabel(string source,string title){
@@ -720,17 +764,20 @@ sealed partial class SocialNotifications {
     }
     // The new list text can arrive a poll before the image. Carry the photo
     // only when replacing the exact same preview in the same conversation.
-    static void KeepSnapshotPhoto(SocialItem item,SocialItem old){
+    static void KeepSnapshotPhoto(SocialItem item,SocialItem old,string verifiedViewer=null){
         if(old==null||item.avatar!=null||old.avatar==null||old.avatarKind!=item.source+"Inbox"||
            (item.source!="threads"&&item.source!="messenger"&&item.source!="instagram")||item.source!=old.source||
-           item.key!=old.key||item.threadKey==null||item.threadKey!=old.threadKey)return;
+           item.threadKey==null||item.threadKey!=old.threadKey)return;
+        // A later read preview has its own receipt key. Reuse only the verified thread photo,
+        // and on Instagram only after the current viewer has also been checked.
+        if(item.key!=old.key&&item.source=="instagram"&&(verifiedViewer==null||verifiedViewer!=old.igPhotoOwner))return;
         if(item.source=="instagram"){
             if(old.igPhotoOwner==null||item.igRecipient!=null&&item.igRecipient!=old.igPhotoOwner)return;
             item.igPhotoOwner=old.igPhotoOwner;
         }
         item.avatar=old.avatar;item.avatarKind=old.avatarKind;
     }
-    bool RememberIncoming(string source,InboxRow r,long observed,int order){
+    bool RememberIncoming(string source,InboxRow r,long observed,int order,string verifiedViewer){
         if(!r.incoming||r.unread||r.IsGroup||r.group||r.business||String.IsNullOrWhiteSpace(r.preview)||
            String.IsNullOrWhiteSpace(r.title)||PlatformLabel(source,r.title))return false;
         string id=NotificationHistory.Key(r);
@@ -744,6 +791,7 @@ sealed partial class SocialNotifications {
             Math.Abs(x.at-r.FirstSeenAt)<15000))return false;
         var item=new SocialItem{key="inbox-"+Guid.NewGuid().ToString("N"),source=source,threadKey=id,
             title=title,preview=text,imported=true,listOnly=true,at=observed-order,lineToken=r.LineToken};
+        if(source=="messenger"&&r.preview!=text)item.messengerBody=Plain(r.preview,512);
         if(!InboxTime.Stamp(source,r,item,observed))return false;
         InboxTime.ObserveArrival(r,item);
         var previous=thread.OrderByDescending(MessageTime).ThenByDescending(x=>x.at).FirstOrDefault();
@@ -774,15 +822,17 @@ sealed partial class SocialNotifications {
             }
             if(prior>item.sourceAt)return false;
         }
-        var snapshot=thread.FirstOrDefault(x=>x.listOnly);
-        if(snapshot!=null){
+        // Keep prior incoming text if a later, distinct read event was observed.
+        // Equal or unresolved clocks may be corrections to the same snapshot.
+        var snapshot=thread.Where(x=>x.listOnly).OrderByDescending(MessageTime).FirstOrDefault();
+        if(snapshot!=null&&item.sourceAt<=MessageTime(snapshot)){
             item.key=snapshot.key;
             rows.Remove(snapshot);
         }
         if(source=="line")lineArchive.Reuse(r);
         item.avatar=source=="instagram"&&instagram.IsLogo(InstagramPhotos.Sample(r.Avatar))?null:r.Avatar;
         item.avatarKind=PhotoKind(source,r);
-        KeepSnapshotPhoto(item,snapshot);
+        KeepSnapshotPhoto(item,snapshot,verifiedViewer);
         Add(item,true);
         return true;
     }
@@ -984,27 +1034,28 @@ sealed partial class SocialNotifications {
                     imported=r.Initial,nativeCount=r.count,title=Plain(r.title,80),preview=Plain(r.preview,150),at=now-offset++,avatar=r.Avatar,
                     group=r.IsGroup||r.group,business=r.business,avatarKind=PhotoKind(source,r),lineToken=r.LineToken};
                 InboxTime.Stamp(source,r,notice,now);
+                if(source=="messenger"&&notice.preview!=r.preview)notice.messengerBody=Plain(r.preview,512);
                 if(source=="messenger"&&r.receivedAt>0){
                     notice.at=r.receivedAt;notice.messengerOrder=r.sequence;
                     if(r.observedRead){notice.imported=true;notice.unread=false;}
-                    if(notice.preview!=r.preview)notice.messengerBody=Plain(r.preview,512);
                     messengerCollected++;
                 }
                 InboxTime.ObserveArrival(r,notice);
                 // A native badge may follow a list preview. Keep the real
                 // receipt and one copy of the message, never a second alert.
-                var snapshot=rows.Find(x=>x.source==source&&x.threadKey==notice.threadKey&&x.listOnly);
-                if(snapshot!=null&&(MessageTime(notice)>=snapshot.sourceAt||snapshot.preview==notice.preview)){
+                var snapshot=rows.Where(x=>x.source==source&&x.threadKey==notice.threadKey&&x.listOnly)
+                    .OrderByDescending(MessageTime).FirstOrDefault();
+                if(snapshot!=null&&snapshot.preview==notice.preview&&
+                   (notice.imported||notice.sourceAt<=0||Math.Abs(snapshot.sourceAt-notice.sourceAt)<60000)){
                     rows.Remove(snapshot);
-                    if(snapshot.preview==notice.preview){
-                        notice.key=snapshot.key;
-                        KeepSnapshotPhoto(notice,snapshot);
-                        if(notice.imported||notice.sourceAt>0&&Math.Abs(snapshot.sourceAt-notice.sourceAt)<60000){
-                            InboxTime.Merge(snapshot,notice);
-                            notice.unread=false;notice.sourceAt=snapshot.sourceAt;notice.firstSeenAt=snapshot.firstSeenAt;
-                            notice.nativeAt=snapshot.nativeAt;notice.windowsAt=snapshot.windowsAt;notice.observed=snapshot.observed;notice.screenClock=snapshot.screenClock;
-                            notice.ageWindow=snapshot.ageWindow;
-                            notice.resolution=snapshot.resolution;notice.estimated=snapshot.estimated;notice.dayOnly=snapshot.dayOnly;}
+                    notice.key=snapshot.key;
+                    KeepSnapshotPhoto(notice,snapshot);
+                    if(notice.imported||notice.sourceAt>0&&Math.Abs(snapshot.sourceAt-notice.sourceAt)<60000){
+                        InboxTime.Merge(snapshot,notice);
+                        notice.unread=false;notice.sourceAt=snapshot.sourceAt;notice.firstSeenAt=snapshot.firstSeenAt;
+                        notice.nativeAt=snapshot.nativeAt;notice.windowsAt=snapshot.windowsAt;notice.observed=snapshot.observed;notice.screenClock=snapshot.screenClock;
+                        notice.ageWindow=snapshot.ageWindow;
+                        notice.resolution=snapshot.resolution;notice.estimated=snapshot.estimated;notice.dayOnly=snapshot.dayOnly;
                     }
                 }
                 if(source=="line")QueueLine(notice,r,prior,page);
@@ -1016,7 +1067,7 @@ sealed partial class SocialNotifications {
                 changed=true;
             }
             foreach(var r in alreadyRead){
-                if(!covered.Contains(r)&&RememberIncoming(source,r,now,offset++))dirty=changed=true;
+                if(!covered.Contains(r)&&RememberIncoming(source,r,now,offset++,viewer))dirty=changed=true;
             }
             if(source=="instagram"){
                 var list=page.identities==null?page.rows:page.rows.Concat(page.identities).ToList();
@@ -1043,7 +1094,12 @@ sealed partial class SocialNotifications {
         }
         // Report only completed reads. Auth prompts, retries and a suspended
         // WebView must not advance the most recent successful read.
-        if(page.state!="signingIn"&&page.state!="starting")attempts[source]=Millis();
+        if(page.state!="signingIn"&&page.state!="starting"){
+            attempts[source]=Millis();
+            ConnectionCheck check;
+            if(!checksBySource.TryGetValue(source,out check))checksBySource[source]=check=new ConnectionCheck();
+            check.Observe(page.state=="ready"&&page.rows==null?"empty":page.state,attempts[source]);
+        }
         if(page.state=="ready"&&page.rows!=null)successes[source]=attempts[source];
         if(page.state=="account")successes.Remove(source);
         if(changed)emit(pop);
@@ -1215,7 +1271,7 @@ sealed partial class SocialNotifications {
             File.WriteAllLines(prefs,next.ToArray());
             generation++;
             disabled.Clear();disabled.UnionWith(next);
-            attempts.Remove(name);successes.Remove(name);retries.Remove(name);
+            attempts.Remove(name);successes.Remove(name);retries.Remove(name);checksBySource.Remove(name);
             if(name=="messenger"){watchingMessenger=false;lastMessengerSequence=0;messengerCollected=messengerDiscarded=messengerRepaired=0;}
             if(name=="instagram"){
                 igStarted=Millis();igWatching=igEligible=igMatched=igAdded=igBackfilled=0;igAtCapacity=false;

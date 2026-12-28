@@ -272,8 +272,8 @@ sealed class Desktop : Form {
             if(!Local(web.Source))return;
             // WebView2 can own keyboard focus in a different process. Check the
             // top-level foreground HWND separately from browser focus.
-            var packet=social.Packet(pop&&indicators.Foreground,pop,agreed,signIn is LinePairing?"line":signIn!=null?"site":null);
-            web.PostWebMessageAsJson(new JavaScriptSerializer{MaxJsonLength=16777216}.Serialize(packet));
+            var packet=social.Packet(pop&&indicators.Foreground,pop,agreed,signIn is LinePairing?"line":signIn!=null?"site":null,true);
+            web.PostWebMessageAsJson(new JavaScriptSerializer{MaxJsonLength=67108864}.Serialize(packet));
         }catch(COMException){}catch(InvalidOperationException){}
     }
     static bool Local(string href){
@@ -363,7 +363,7 @@ sealed class Desktop : Form {
         if(!IsWindowVisible(Handle))ShowWindow(Handle,5);
         Activate();SetForegroundWindow(Handle);FocusView();
         if(status=="down")Retry();
-        indicators.Overlay();Record();
+        indicators.Overlay();Record();ReportListChecks();
     }
     void Retry(){
         if(connecting||closing)return;

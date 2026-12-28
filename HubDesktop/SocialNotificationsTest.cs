@@ -169,11 +169,11 @@ static class SocialNotificationsTest {
             Check(Notices(feed).Single().avatar==first&&feed.Unread==0);
             poll();Check(encrypted.SequenceEqual(File.ReadAllBytes(file)));
             row.Avatar=null;row.preview="later";row.timestamp="ago:60";poll();poll();
-            Check(Notices(feed).Single().preview=="later"&&Notices(new SocialNotifications(dir)).Single().avatar==first);
+            Check(feed.Count==2&&Notices(new SocialNotifications(dir)).Single(i=>i.preview=="later").avatar==first);
             row.unread=true;row.count=1;changes=new InboxChanges();poll();poll();
-            Check(!Notices(feed).Single().listOnly&&Notices(new SocialNotifications(dir)).Single().avatar==first);
+            Check(feed.Count==2&&!Notices(feed).Single(i=>i.preview=="later").listOnly&&Notices(new SocialNotifications(dir)).All(i=>i.avatar==first));
             row.Avatar=fresh;poll();
-            Check(Notices(new SocialNotifications(dir)).Single().avatar==fresh&&feed.Unread==0);
+            Check(Notices(new SocialNotifications(dir)).Count(i=>i.avatar==fresh)==2&&feed.Unread==0);
             Check(feed.Command("toggle:"+source)&&!File.Exists(file));
             Check(feed.Command("toggle:"+source)&&Notices(new SocialNotifications(dir)).Length==0);
         }
@@ -193,7 +193,7 @@ static class SocialNotificationsTest {
         var batch=new SocialNotifications.Snapshot();batch.items.Add(anchor);
         Check(!feed.Apply(batch));
         Action tick=()=>feed.Accept("instagram",page,changes,p=>Check(!p));
-        Func<SocialNotifications,SocialItem> row=f=>Notices(f).Single(i=>i.title=="Sam");
+        Func<SocialNotifications,SocialItem> row=f=>Notices(f).Where(i=>i.title=="Sam").OrderByDescending(i=>i.sourceAt).First();
         tick();tick();
         string file=Path.Combine(folder,"instagram-preview-photos.bin");
         Check(!File.Exists(file)&&row(feed).avatar==null);
@@ -213,7 +213,7 @@ static class SocialNotificationsTest {
         Check(row(feed).avatar==first&&row(feed).key==original.key&&feed.Unread==0);
         tick();Check(disk.SequenceEqual(File.ReadAllBytes(file)));
         r.Avatar=null;r.preview="updated";r.timestamp="ago:120";tick();tick();
-        Check(row(feed).preview=="updated"&&row(new SocialNotifications(folder)).avatar==first);
+        Check(Notices(feed).Count(i=>i.title=="Sam")==2&&row(feed).preview=="updated"&&row(new SocialNotifications(folder)).avatar==first);
         r.Avatar=fresh;tick();
         Check(row(new SocialNotifications(folder)).avatar==fresh);
         var wrong=new SocialItem{source="instagram",key=original.key,threadKey=NotificationHistory.Key(r),
@@ -450,35 +450,38 @@ static class SocialNotificationsTest {
         r.incoming=true;r.preview="later";r.timestamp="ago:60";accept();
         Check(Notices(feed).Single().preview==item.preview);
         accept();
-        var later=Notices(feed).Single();
-        Check(later.preview=="later"&&later.key==item.key&&later.sourceAt>item.sourceAt&&feed.Unread==0);
+        var later=Notices(feed).OrderByDescending(x=>x.sourceAt).First();
+        Check(later.preview=="later"&&later.key!=item.key&&Notices(feed).Length==2&&Notices(feed).Count(i=>i.preview=="already read")==1&&later.sourceAt>item.sourceAt&&feed.Unread==0);
         r.preview="stale";r.timestamp="ago:90000";accept();accept();
-        Check(Notices(feed).Single().preview=="later");
+        Check(Notices(feed).OrderByDescending(x=>x.sourceAt).First().preview=="later");
         r.preview="group";r.group=true;r.timestamp="ago:0";accept();accept();
         r.group=false;r.business=true;r.preview="business";accept();accept();
         r.business=false;r.preview="unknown";r.timestamp="";accept();accept();
-        Check(Notices(feed).Single().preview=="later");
+        Check(Notices(feed).OrderByDescending(x=>x.sourceAt).First().preview=="later");
         r.timestamp="ago:5";r.preview="clear";accept();
         page.rows.Add(r);accept();page.rows.RemoveAt(1);accept();
-        Check(Notices(feed).Single().preview=="later");accept();
-        Check(Notices(feed).Single().preview=="clear");
+        Check(Notices(feed).OrderByDescending(x=>x.sourceAt).First().preview=="later");accept();
+        Check(Notices(feed).OrderByDescending(x=>x.sourceAt).First().preview=="clear");
         Check(feed.Command("rule:ignore:"+item.key));
         r.preview="not retained";r.timestamp="ago:1";accept();accept();
-        Check(Notices(feed).Single().preview=="clear"&&feed.Unread==0);
+        Check(Notices(feed).OrderByDescending(x=>x.sourceAt).First().preview=="clear"&&feed.Unread==0);
         Check(feed.Command("rule:keep:"+item.key));
         r.preview="clear";r.timestamp="ago:5";r.unread=true;r.count=1;
         feed=new SocialNotifications(folder);changes=new InboxChanges();accept();accept();
-        Check(feed.Count==1&&feed.Unread==0&&!Notices(feed).Single().listOnly);
+        Check(feed.Count==3&&feed.Unread==0&&!Notices(feed).Single(i=>i.preview=="clear").listOnly);
         r.unread=false;r.count=0;accept();accept();
-        Check(feed.Count==1&&feed.Unread==0);
+        Check(feed.Count==3&&feed.Unread==0);
+        var restored=Notices(new SocialNotifications(folder));
+        Check(restored.Length==3&&restored.Select(x=>x.key).Distinct().Count()==3&&restored.Count(x=>x.listOnly)==2);
+        Check(!restored.Any(x=>x.preview=="You: my reply"||x.preview=="unknown"));
         var first=LineInbox.Parse("Sam, 沒有方向, 2025年2月1日");
         var second=LineInbox.Parse("Sam, Sam傳送了一張照片。, 2025年2月1日");
         Check(!first.incoming&&second.incoming&&!LineInbox.Parse("Sam, 你：回傳, 2025年2月1日").incoming);
         var line=new InboxChanges();
         page.rows[0]=first;
         Action sync=()=>feed.Accept("line",page,line,p=>Check(!p));
-        sync();sync();Check(feed.Count==1);
-        page.rows[0]=second;sync();sync();Check(feed.Count==2&&feed.Unread==0);
+        sync();sync();Check(feed.Count==3);
+        page.rows[0]=second;sync();sync();Check(feed.Count==4&&feed.Unread==0);
         page.rows[0]=first;sync();sync();
         Check(Notices(new SocialNotifications(folder)).Single(x=>x.source=="line").preview==second.preview);
         Console.WriteLine("PASS silent read snapshots, confirmed direction, age, ordering, duplicate, retention, filters and restart");
@@ -1271,6 +1274,63 @@ static class SocialNotificationsTest {
             Check(!HubRelease.DownloadHost(new Uri(bad)));
         Console.WriteLine("PASS stable release version order, strict assets, hash manifest and redirect hosts");
     }
+    static void CheckHistoryBounds(string folder){
+        var history=new NotificationHistory(folder);
+        var empty=new List<SocialItem>();
+        var seen=new HashSet<string>();
+        foreach(string source in SocialNotifications.Sources)history.Load(source,empty,seen);
+        long now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var items=new List<SocialItem>();
+        foreach(string source in SocialNotifications.Sources){
+            for(int n=0;n<NotificationHistory.Limit;n++){
+                var item=new SocialItem{key="inbox-"+source+n,source=source,at=now-600000+n*1000,
+                    title="Test",preview="example "+n,unread=n==0,listOnly=n==1};
+                if(source=="instagram"){item.igId="id"+n;item.igBody=new String('測',4096);}
+                items.Add(item);
+            }
+            history.Save(source,items,seen);
+            Check(!history.Error);
+        }
+        Check(new FileInfo(history.FileFor("instagram")).Length>4194304);
+        var feed=new SocialNotifications(folder);
+        int all=SocialNotifications.Sources.Length*NotificationHistory.Limit;
+        Check(feed.Count==all);
+        var batch=new SocialNotifications.Snapshot();
+        batch.items.Add(SocialNotifications.Item("threads",1,DateTimeOffset.UtcNow.AddSeconds(1),new[]{"Test","new text"}));
+        feed.Apply(batch);
+        var reloaded=new SocialNotifications(folder);
+        Check(reloaded.Count==all);
+        var single=new NotificationHistory(folder);
+        var rows=new List<SocialItem>();
+        foreach(string s in SocialNotifications.Sources)single.Load(s,rows,seen);
+        Check(!single.Error&&rows.Count==all&&single.Removed("threads")==1&&single.Removed("instagram")==0);
+        Check(rows.Any(x=>x.key=="inbox-threads0"&&x.unread)&&!rows.Any(x=>x.key=="inbox-threads1"));
+        Check(rows.Any(x=>x.preview=="new text")&&rows.Count(x=>x.individual)==512);
+        var unique=new List<string>();
+        foreach(var row in rows)row.avatar="data:image/jpeg;base64,AAAA";
+        var compact=SocialNotifications.CompactPhotos(rows,unique);
+        Check(compact.All(x=>x.avatar=="@0")&&unique.Count==1&&rows.All(x=>x.avatar==unique[0]));
+        var json=new JavaScriptSerializer{MaxJsonLength=67108864}.Serialize(reloaded.Packet(false,false,true,null,true));
+        Check(json.Contains("\"removed\":1")&&!json.Contains("\"igId\"")&&!json.Contains("\"threadKey\""));
+        Console.WriteLine("PASS 2048 previews, independent eviction, >4 MB IG restart, compact photos and no raw identifiers");
+    }
+    static void CheckConnectionLog(string folder){
+        var feed=new SocialNotifications(folder);
+        var j=new JavaScriptSerializer();
+        var changes=new InboxChanges();
+        foreach(var failure in new[]{"offline","timeout","starting"})
+            feed.Accept("messenger",InboxPage.Failed(failure),changes,p=>Check(!p));
+        string pulse=j.Serialize(feed.SyncPulse());
+        Check(pulse.Contains("\"consecutive\":2")&&pulse.Contains("\"reason\":\"timeout\"")&&pulse.Contains("\"interruptions\":1"));
+        feed.Accept("messenger",new InboxPage{state="ready",rows=new List<InboxRow>()},changes,p=>Check(!p));
+        pulse=j.Serialize(feed.SyncPulse());
+        Check(pulse.Contains("\"consecutive\":0")&&!pulse.Contains("\"recovered\":0"));
+        feed.Accept("messenger",InboxPage.Failed("example-private-text"),changes,p=>Check(!p));
+        pulse=j.Serialize(feed.SyncPulse());
+        Check(!pulse.Contains("example-private-text")&&pulse.Contains("\"interruptions\":2"));
+        Check(feed.Command("toggle:messenger")&&!j.Serialize(feed.ListChecks()).Contains("messenger"));
+        Console.WriteLine("PASS transient failures coalesce, recovery recorded, source disable clears diagnostic state");
+    }
     static void CheckRecovery(){
         var retry=new InboxRecovery();
         long now=1000;
@@ -1361,6 +1421,8 @@ static class SocialNotificationsTest {
         try{
             CheckUpdateFeed();
             CheckRecovery();
+            CheckHistoryBounds(Path.Combine(temp.FullName,"bounds"));
+            CheckConnectionLog(Path.Combine(temp.FullName,"checks"));
             CheckListChecks(Path.Combine(temp.FullName,"list-checks"));
             CheckInboxChoices(Path.Combine(temp.FullName,"inbox-choices"));
             CheckSocialDisplay(Path.Combine(temp.FullName,"timeline"));
@@ -1651,12 +1713,12 @@ static class SocialNotificationsTest {
             }
             Console.WriteLine("PASS native IDs, origin checks, timestamp, dedup, read, privacy, source settings, revocation");
         }finally{
-            foreach(string name in new[]{"storage","links","timeline","alreadyread","line-caption","list-checks","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
+            foreach(string name in new[]{"bounds","checks","storage","links","timeline","alreadyread","line-caption","list-checks","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
                 var timeline=Path.Combine(temp.FullName,name);
                 if(Directory.Exists(timeline)){
                     foreach(var source in SocialNotifications.Sources)new NotificationHistory(timeline).Clear(source);
                     new LinePreviewPhotos(timeline).Clear();
-                    if(name=="sync"||name=="list-checks")File.Delete(Path.Combine(timeline,"social-disabled.txt"));
+                    if(name=="sync"||name=="list-checks"||name=="checks")File.Delete(Path.Combine(timeline,"social-disabled.txt"));
                     Directory.Delete(timeline);
                 }
             }

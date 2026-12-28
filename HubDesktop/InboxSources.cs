@@ -410,7 +410,7 @@ sealed class InboxRecovery {
         RetryAt=0;
         if(state=="ready")failures=0;
         if(state=="login"||state=="account"||state=="prompt"||state=="route"||state=="signingIn")Blocked=true;
-        if(state=="error"||state=="offline"||state=="empty"){
+        if(state=="error"||state=="timeout"||state=="offline"||state=="empty"){
             RetryAt=now+Math.Min(60000,3000<<failures);
             failures=Math.Min(5,failures+1);
         }
@@ -530,10 +530,10 @@ sealed class InboxSources : IDisposable {
                 if(feed.CalibrateLine(page,now))emit(false);
                 await RefreshLine(page,version);
             }
-        }catch(Exception){
+        }catch(Exception error){
             if(!disposed&&epoch==recovery[name].Epoch){
                 ClosePage(name);
-                if(version==feed.Version&&feed.Enabled(name))Record(name,InboxPage.Failed("error"),line);
+                if(version==feed.Version&&feed.Enabled(name))Record(name,InboxPage.Failed(error is TimeoutException?"timeout":"error"),line);
             }
         }finally{inProgress.Remove(name);}
     }

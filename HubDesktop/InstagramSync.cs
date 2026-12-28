@@ -32,7 +32,7 @@ sealed partial class SocialNotifications {
     }
     internal object InstagramStatus(){
         return new {enabled=Enabled("instagram")&&!history.InstagramPaused,eligible=igEligible,watching=igWatching,
-            backfilled=igBackfilled,matched=igMatched,added=igAdded,atCapacity=igAtCapacity,
+            backfilled=igBackfilled,matched=igMatched,added=igAdded,atCapacity=igAtCapacity&&rows.Count(x=>x.source=="instagram")>=NotificationHistory.Limit,
             retained=rows.Count(i=>i.source=="instagram"&&i.igId!=null)};
     }
     bool InstagramReady(InboxPage page){
@@ -137,7 +137,7 @@ sealed partial class SocialNotifications {
                     available.Where(x=>x.nativeAt==0&&x.windowsAt==0&&SameInstagramText(x,preview)&&Math.Abs(MessageTime(x)-e.at)<=10000)
                     .OrderBy(x=>Math.Abs(MessageTime(x)-e.at)).FirstOrDefault();
                 if(prior==null&&e.at>igStarted&&!r.unread&&now-e.at<8000)continue;
-                if(prior==null&&e.at<=igStarted&&rows.Count>=NotificationHistory.Limit){igAtCapacity=true;continue;}
+                if(prior==null&&e.at<=igStarted&&rows.Count(x=>x.source=="instagram")>=NotificationHistory.Limit){igAtCapacity=true;continue;}
                 bool live=prior==null&&e.at>igStarted&&r.unread;
                 var item=prior??new SocialItem{key="inbox-"+Guid.NewGuid().ToString("N"),source="instagram",
                     title=Plain(r.title,80),threadKey=thread,igRecipient=page.ViewerKey,

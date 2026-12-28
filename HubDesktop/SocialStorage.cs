@@ -17,7 +17,7 @@ sealed partial class SocialNotifications {
     internal object StorageUsage(){
         return Sources.ToDictionary(s=>s,s=>{
             long archive=SizeOf(Archive(s).StorageFile),toast=SizeOf(cache.PathFor(s));
-            return new {count=rows.Count(i=>i.source==s),unread=UnreadFor(s),
+            return new {count=rows.Count(i=>i.source==s),unread=UnreadFor(s),limit=NotificationHistory.Limit,removed=history.Removed(s),
                 removable=rows.Count(i=>i.source==s&&CanPrune(i)),bytes=SizeOf(history.FileFor(s)),
                 photos=archive<0||toast<0?-1:archive+toast};
         });
