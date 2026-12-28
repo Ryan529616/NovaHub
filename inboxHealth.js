@@ -31,7 +31,10 @@ export function sourceHealth(packet,id,now,online=true,en=false){
   if(code==='ready'&&now-success>staleAfter)code='stale'
   const tone=code==='off'?'off':code==='ready'?'ok':['checking','starting','signingIn'].includes(code)?'wait':'warn'
   const retry=['stale','error','empty','route','search','closed','prompt','offline'].includes(code)&&online
-  const help={
+  const when=packet.checks?.retries?.[id]
+  const seconds=Number.isSafeInteger(when)&&when>now&&when<=now+65000?Math.ceil((when-now)/1000):0
+  const help=seconds&&['error','empty','offline'].includes(code)&&online?
+    [`保留上次預覽，約 ${seconds} 秒後自動重試`,`Saved previews kept. Retrying in about ${seconds}s.`]:{
     off:['開啟後再依指示連接','Enable to start setup'],
     offline:['網路恢復前，預覽可能不完整','Reconnect to refresh previews'],
     login:['在官方視窗完成登入','Finish sign-in in the official window'],

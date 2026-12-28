@@ -40,10 +40,14 @@ def copy(source, target):
     shutil.copyfile(source, target)
 
 
-def build():
-    def ps(script, *args):
-        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT/script), *args], check=True)
-    ps("HubDesktop/build.ps1")
+def ps(script, *args):
+    # A Python child of pwsh can inherit PowerShell 7's incompatible module path.
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT/script), *args], check=True, env=env)
+
+
+def build(thumbprint=None):
+    ps("HubDesktop/build.ps1", *(["-SignThumbprint", thumbprint] if thumbprint else []))
     ps("NativeHistory/build.ps1")
     for agent in ("Dot", "Duet", "Muse"):
         ps("DotBackground/build.ps1", "-Agent", agent)
@@ -133,13 +137,25 @@ def main():
     ask.add_argument("--packages", type=Path)
     ask.add_argument("--folder", action="store_true")
     ask.add_argument("--built", action="store_true", help="the helper programs are already built")
+    ask.add_argument("--sign-thumbprint", help="Windows CurrentUser\\My code-signing identity (40 hex digits)")
     opt = ask.parse_args()
+    signer = opt.sign_thumbprint
+    if signer is not None:
+        if opt.built or len(signer) != 40 or any(c not in "0123456789ABCDEFabcdef" for c in signer):
+            ask.error("Signing requires a fresh build and a 40-digit certificate thumbprint")
+        ps("installer/sign.ps1", "-Thumbprint", signer)
     version = json.loads((ROOT/"package.json").read_text(encoding="utf-8"))["version"]
     if not opt.built:
-        build()
+        build(signer)
     if APP.exists():
         shutil.rmtree(APP)
     service()
+    if signer:
+        # The Go reader has its own exact byte pin. Leave its bytes and vendor files intact.
+        for folder in ("HubDesktop", "NativeHistory", "DotBackground"):
+            for name in HELPERS[folder]:
+                if name.endswith(".exe"):
+                    ps("installer/sign.ps1", "-Thumbprint", signer, "-File", str(APP/folder/name))
     runtime(APP/"runtime")
     packages(APP/"runtime"/"packages", opt.packages)
     licences()
@@ -158,6 +174,8 @@ def main():
     subprocess.run([str(iscc), "/Qp", f"/DVersion={version}", f"/DSource={APP}", f"/DOut={OUT}",
                     str(ROOT/"installer/setup.iss")], check=True)
     made = OUT/f"Agent-Hub-{version}-setup.exe"
+    if signer:
+        ps("installer/sign.ps1", "-Thumbprint", signer, "-File", str(made))
     print("checksums", write_checksums(made))
     print("installer", made.stat().st_size//2**20, "MB", made)
 

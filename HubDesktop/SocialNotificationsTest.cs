@@ -1271,6 +1271,71 @@ static class SocialNotificationsTest {
             Check(!HubRelease.DownloadHost(new Uri(bad)));
         Console.WriteLine("PASS stable release version order, strict assets, hash manifest and redirect hosts");
     }
+    static void CheckRecovery(){
+        var retry=new InboxRecovery();
+        long now=1000;
+        foreach(int seconds in new[]{3,6,12,24,48,60,60}){
+            retry.Result("offline",now);
+            now+=seconds*1000;
+            Check(!retry.Due(now-1)&&retry.Due(now));
+            retry.Result("starting",now);
+        }
+        retry.Result("ready",now);
+        retry.Result("error",now);
+        Check(retry.RetryAt==now+3000);
+        foreach(string reason in new[]{"login","account","route","prompt","signingIn"}){
+            retry.Result(reason,now);
+            Check(!retry.Due(long.MaxValue));
+            int prior=retry.Epoch;
+            retry.Reset();
+            Check(retry.Due(now)&&prior!=retry.Epoch);
+        }
+        for(int i=0;i<7;i++)Check(retry.Result("starting",now)=="starting");
+        Check(retry.Result("starting",now)=="error"&&retry.RetryAt>now);
+        var pending=new System.Threading.Tasks.TaskCompletionSource<InboxPage>();
+        try{InboxRecovery.Bounded(pending.Task,1).GetAwaiter().GetResult();Check(false);}
+        catch(TimeoutException){}
+        pending.SetException(new IOException());
+        var ready=System.Threading.Tasks.Task.FromResult(InboxPage.Failed("ready"));
+        Check(InboxRecovery.Bounded(ready,500).GetAwaiter().GetResult().state=="ready");
+        Console.WriteLine("PASS bounded reconnect, late fault, manual reset, auth stops and capped backoff");
+    }
+    static void CheckStorage(string folder,string photo){
+        var feed=new SocialNotifications(folder);
+        var group=new SocialNotifications.Snapshot();
+        for(int n=1;n<=6;n++){
+            var entry=SocialNotifications.Item(n==6?"threads":"messenger",(uint)n,DateTimeOffset.UtcNow.AddSeconds(n),new[]{"Friend "+n,"Text "+n});
+            entry.avatar=photo;
+            group.items.Add(entry);
+        }
+        Check(feed.Apply(group));
+        for(int n=0;n<6;n++)if(n!=1)Check(feed.Command("read:"+group.items[n].key));
+        Check(feed.Command("pin:"+group.items[2].key)&&feed.Command("mute:"+group.items[3].key));
+        Check(feed.Command("remind:"+group.items[4].key+":1"));
+        var json=new JavaScriptSerializer();
+        Func<int> revision=()=>(int)json.Deserialize<Dictionary<string,object>>(json.Serialize(feed.Packet(false)))["revision"];
+        int rev=revision();
+        string usage=json.Serialize(feed.StorageUsage());
+        Check(usage.Contains("\"removable\":1")&&!usage.Contains("Text")&&!usage.Contains("Friend")&&!usage.Contains("base64"));
+        Check(feed.Clean("read","messenger",rev-1)=="changed"&&feed.Clean("read","..",rev)=="changed");
+        var history=new NotificationHistory(folder);
+        string other=history.FileFor("threads");
+        byte[] untouched=File.ReadAllBytes(other);
+        var photos=new ToastPhotos(folder);
+        photos.Sync("messenger",group.items);
+        Check(File.Exists(photos.PathFor("messenger")));
+        Check(feed.Clean("photos","messenger",rev)=="ok"&&!File.Exists(photos.PathFor("messenger")));
+        Check(Notices(feed).Count(i=>i.source=="messenger"&&i.avatar!=null)==0);
+        Check(feed.Clean("read","messenger",revision())=="ok");
+        var saved=Notices(new SocialNotifications(folder));
+        Check(saved.Length==5&&saved.Any(i=>i.unread)&&saved.Any(i=>i.muted)&&saved.Any(i=>i.pinned)&&saved.Any(i=>i.remindAt==1));
+        Check(File.ReadAllBytes(other).SequenceEqual(untouched));
+        using(File.Open(other,FileMode.Open,FileAccess.Read,FileShare.None)){
+            Check(feed.Clean("read","threads",revision())=="storage");
+        }
+        Check(feed.Count==5&&File.ReadAllBytes(other).SequenceEqual(untouched));
+        Console.WriteLine("PASS source-only cleanup, protected rows, stale revision, write failure and encrypted restart");
+    }
     static void CheckListChecks(string folder){
         var feed=new SocialNotifications(folder);
         var changes=new InboxChanges();
@@ -1295,6 +1360,7 @@ static class SocialNotificationsTest {
         var temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"HubSocial-"+Guid.NewGuid().ToString("N")));
         try{
             CheckUpdateFeed();
+            CheckRecovery();
             CheckListChecks(Path.Combine(temp.FullName,"list-checks"));
             CheckInboxChoices(Path.Combine(temp.FullName,"inbox-choices"));
             CheckSocialDisplay(Path.Combine(temp.FullName,"timeline"));
@@ -1317,6 +1383,7 @@ static class SocialNotificationsTest {
             }
             string photo=ToastImage.ReadFrom(temp.FullName,xml);
             Check(photo!=null&&photo.StartsWith("data:image/jpeg;base64,"));
+            CheckStorage(Path.Combine(temp.FullName,"storage"),photo);
             Check(ToastImage.ReadFrom(temp.FullName,xml.Replace("appLogoOverride","hero"))==null);
             Check(ToastImage.ReadFrom(temp.FullName,xml.Replace("avatar123",@".\avatar123"))==null);
             Check(ToastImage.ReadFrom(temp.FullName,xml.Replace(icon,"https://example.org/avatar.tmp"))==null);
@@ -1584,7 +1651,7 @@ static class SocialNotificationsTest {
             }
             Console.WriteLine("PASS native IDs, origin checks, timestamp, dedup, read, privacy, source settings, revocation");
         }finally{
-            foreach(string name in new[]{"links","timeline","alreadyread","line-caption","list-checks","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
+            foreach(string name in new[]{"storage","links","timeline","alreadyread","line-caption","list-checks","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
                 var timeline=Path.Combine(temp.FullName,name);
                 if(Directory.Exists(timeline)){
                     foreach(var source in SocialNotifications.Sources)new NotificationHistory(timeline).Clear(source);

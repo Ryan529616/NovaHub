@@ -78,6 +78,8 @@ def decorate(service,result,rid):
       ('dot_queue','dot_preparing','dot_sending','dot_waiting','dot_read','preparing','native_queue','native_preparing','native_sending','native_waiting','native_read')
       ORDER BY m.ts DESC LIMIT 80""")]
     result['storage']=db.execute("SELECT coalesce(sum(size),0) FROM attachments").fetchone()[0]
+    result['chatCount']=db.execute("SELECT count(*) FROM messages").fetchone()[0]
+    result['dbBytes']=db.execute("SELECT page_count*page_size FROM pragma_page_count(), pragma_page_size()").fetchone()[0]
     for room in result['rooms']:
         room['mute']=(db.execute("SELECT mute FROM hub_prefs WHERE room=?",(room['id'],)).fetchone() or [0])[0]
         if room['mute']==-2:

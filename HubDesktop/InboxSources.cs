@@ -396,6 +396,39 @@ sealed class MetaInbox : IDisposable {
     }
 }
 
+// One state machine per source. Only a successful list read resets failures.
+sealed class InboxRecovery {
+    int failures,starting;
+    internal int Epoch {get;private set;}
+    internal long RetryAt {get;private set;}
+    internal bool Blocked {get;private set;}
+    internal bool Due(long now){return !Blocked&&now>=RetryAt;}
+    internal void Reset(){Epoch++;failures=starting=0;Blocked=false;RetryAt=0;}
+    internal string Result(string state,long now){
+        if(state=="starting"&&++starting>=8)state="error";
+        if(state!="starting")starting=0;
+        RetryAt=0;
+        if(state=="ready")failures=0;
+        if(state=="login"||state=="account"||state=="prompt"||state=="route"||state=="signingIn")Blocked=true;
+        if(state=="error"||state=="offline"||state=="empty"){
+            RetryAt=now+Math.Min(60000,3000<<failures);
+            failures=Math.Min(5,failures+1);
+        }
+        return state;
+    }
+    internal static async Task<InboxPage> Bounded(Task<InboxPage> read,int milliseconds){
+        using(var cancel=new CancellationTokenSource()){
+            if(await Task.WhenAny(read,Task.Delay(milliseconds,cancel.Token))==read){
+                cancel.Cancel();
+                return await read;
+            }
+        }
+        ObserveLate(read);
+        throw new TimeoutException();
+    }
+    static async void ObserveLate(Task<InboxPage> read){try{await read;}catch(Exception){}}
+}
+
 sealed class InboxSources : IDisposable {
     readonly SocialNotifications feed;
     readonly Action<bool> emit;
@@ -403,7 +436,7 @@ sealed class InboxSources : IDisposable {
     readonly Form sink;
     readonly Dictionary<string,MetaInbox> pages=new Dictionary<string,MetaInbox>();
     readonly HashSet<string> inProgress=new HashSet<string>();
-    readonly HashSet<string> stopped=new HashSet<string>();
+    readonly Dictionary<string,InboxRecovery> recovery=SocialNotifications.Sources.ToDictionary(s=>s,s=>new InboxRecovery());
     readonly InboxChanges line=new InboxChanges();
     LineClockReader lineClocks=new LineClockReader();
     volatile bool disposed;
@@ -419,11 +452,14 @@ sealed class InboxSources : IDisposable {
         sink=new Form{ShowInTaskbar=false};
         var unused=sink.Handle;
     }
-    internal void Reset(string name){
+    void ClosePage(string name){
         MetaInbox p;
         if(pages.TryGetValue(name,out p)){pages.Remove(name);p.Dispose();}
+    }
+    internal void Reset(string name){
+        recovery[name].Reset();
+        ClosePage(name);
         if(name=="line"){stopVersion++;line.Clear();lineClocks=new LineClockReader();}
-        stopped.Remove(name);
         feed.ResetSource(name);
     }
     // The sign-in window and the hidden inbox share one browser folder. Only one of them has it open.
@@ -445,12 +481,23 @@ sealed class InboxSources : IDisposable {
                 }
                 if(relayBusy.Remove(source))Reset(source);
             }
-            if(disposed||!feed.Enabled(source)||stopped.Contains(source)||!inProgress.Add(source))continue;
+            if(disposed||!feed.Enabled(source)||!recovery[source].Due(Now())||!inProgress.Add(source))continue;
             Read(source);
         }
     }
+    static long Now(){return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();}
+    void Record(string name,InboxPage page,InboxChanges changes){
+        var policy=recovery[name];
+        page.state=policy.Result(page.state,Now());
+        if(policy.Blocked||policy.RetryAt>0)ClosePage(name);
+        feed.Retry(name,policy.RetryAt);
+        feed.Accept(name,page,changes,emit);
+        // The account check runs in Accept, after a successful browser read.
+        if(feed.AccountMismatch(name)){policy.Result("account",Now());ClosePage(name);}
+    }
     async void Read(string name){
         int version=feed.Version;
+        int epoch=recovery[name].Epoch;
         try{
             if(sink.Visible)throw new InvalidOperationException();
             InboxPage page;
@@ -463,20 +510,18 @@ sealed class InboxSources : IDisposable {
                 var allowed=feed.LineAllowed();
                 var clocks=lineClocks;
                 page=await Task.Run(()=>LineInbox.Read(r=>(pending(r)||waiting(r)||warm(r))&&allowed(r),true,clocks));
+                if(disposed||version!=feed.Version||epoch!=recovery[name].Epoch)return;
                 if(page.state=="ready")lineMisses=0;
                 else if(++lineMisses>3)line.Clear();
             }else{
                 MetaInbox view;
                 if(!pages.TryGetValue(name,out view))pages[name]=view=new MetaInbox(name);
                 changes=view.changes;
-                page=await view.Read(sink.Handle,script,feed);
+                page=await InboxRecovery.Bounded(view.Read(sink.Handle,script,feed),20000);
                 if(!pages.ContainsKey(name)||pages[name]!=view)return;
-                if(page.state=="login"||page.state=="route"||page.state=="prompt"){
-                    stopped.Add(name);pages.Remove(name);view.Dispose();
-                }
             }
-            if(disposed||version!=feed.Version||!feed.Enabled(name))return;
-            feed.Accept(name,page,changes,emit);
+            if(disposed||version!=feed.Version||epoch!=recovery[name].Epoch||!feed.Enabled(name))return;
+            Record(name,page,changes);
             if(name=="line"){
                 // Advance only on fresh list samples. Neither the directory
                 // lookup nor the read blocks the normal three-second poll.
@@ -486,10 +531,9 @@ sealed class InboxSources : IDisposable {
                 await RefreshLine(page,version);
             }
         }catch(Exception){
-            if(!disposed&&version==feed.Version){
-                Reset(name);
-                if(name!="line")stopped.Add(name);
-                feed.Accept(name,InboxPage.Failed("error"),line,emit);
+            if(!disposed&&epoch==recovery[name].Epoch){
+                ClosePage(name);
+                if(version==feed.Version&&feed.Enabled(name))Record(name,InboxPage.Failed("error"),line);
             }
         }finally{inProgress.Remove(name);}
     }

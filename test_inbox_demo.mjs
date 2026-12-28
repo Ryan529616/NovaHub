@@ -5,6 +5,17 @@ import {sourceHealth,acceptPulse,staleAfter} from './inboxHealth.js'
 import {socialTimeline,inboxGroups} from './socialDisplay.js'
 import {makeDraft} from './socialAssist.js'
 const now=Date.UTC(2026,11,29,6)
+test('retry timing is shown only during a scheduled, recoverable failure',()=>{
+  const p={sources:{threads:'error'},checks:{retries:{threads:now+9100},successes:{threads:now-40000}}}
+  const h=sourceHealth(p,'threads',now,true,true)
+  assert.match(h.help,/10s/)
+  assert.equal(h.success,now-40000)
+  assert.doesNotMatch(sourceHealth(p,'threads',now+9500,true,true).help,/Retrying/)
+  for(const state of ['login','prompt','account','route','signingIn']){
+    p.sources.threads=state
+    assert.doesNotMatch(sourceHealth(p,'threads',now,true,true).help,/Retrying/)
+  }
+})
 test('demo instances have independent local actions, no identifiers or transfer routes',()=>{
   for(const en of [false,true]){
     const a=createDemo(en,now),b=createDemo(en,now)

@@ -1,4 +1,4 @@
-param([switch]$Fixture,[string]$OutputDirectory=$PSScriptRoot,[switch]$Test,[switch]$UpdateTest)
+param([switch]$Fixture,[string]$OutputDirectory=$PSScriptRoot,[switch]$Test,[switch]$UpdateTest,[string]$SignThumbprint)
 $ErrorActionPreference='Stop'
 $sdk=Join-Path $env:USERPROFILE '.nuget\packages\microsoft.web.webview2\1.0.3719.77'
 $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -45,7 +45,7 @@ try{
     $refs='System.Security','System.Web.Extensions','System.Windows.Forms','System.Drawing'|ForEach-Object{"/r:$_.dll"}
     $embed="/resource:$PSScriptRoot\inbox-list.js,hub-inbox.js","/resource:$PSScriptRoot\instagram-sync.js,hub-instagram.js"
     $common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/nowarn:1701')+$refs+@("/r:$core","/link:$interop")+$winrt+$embed
-    $parts+=@("$PSScriptRoot\HubRelease.cs","$PSScriptRoot\DesktopUpdates.cs")
+    $parts+=@("$PSScriptRoot\HubRelease.cs","$PSScriptRoot\DesktopUpdates.cs","$PSScriptRoot\SocialStorage.cs")
     if($Test){
         & $compiler /target:exe @common "/out:$OutputDirectory\SocialNotificationsTest.exe" "$PSScriptRoot\SocialNotificationsTest.cs" @parts
         if($LASTEXITCODE){throw 'Test build failed'}
@@ -53,6 +53,7 @@ try{
     }
     & $compiler /nologo /platform:x64 /optimize+ /codepage:65001 /target:exe /r:System.Web.Extensions.dll @flags "/out:$worker" "$PSScriptRoot\InstallUpdate.cs" "$PSScriptRoot\HubRelease.cs"
     if($LASTEXITCODE){throw 'Update helper build failed'}
+    if($SignThumbprint){& "$PSScriptRoot\..\installer\sign.ps1" -Thumbprint $SignThumbprint -File $worker}
     & $compiler /target:winexe @common "/resource:$worker,hub-updater.exe" "/win32icon:$icon" @flags "/out:$OutputDirectory\$target" "$PSScriptRoot\Desktop.cs" @parts
     if($LASTEXITCODE){throw 'Hub Desktop build failed'}
 }finally{

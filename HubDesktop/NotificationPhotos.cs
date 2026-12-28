@@ -39,6 +39,7 @@ static class SocialBadges {
 // One encrypted file per source. A picture only belongs to an exact retained
 // preview and conversation. A display name is never a persistent identity.
 class PreviewPhotos {
+    internal string StorageFile {get{return file;}}
     protected sealed class Picture {
         public string kind,jpeg,element;
     }
@@ -197,7 +198,7 @@ sealed class LinePreviewPhotos : PreviewPhotos {
 sealed class ToastPhotos {
     readonly string folder;
     internal ToastPhotos(string data){folder=data;}
-    string PathFor(string source){
+    internal string PathFor(string source){
         if(!SocialNotifications.Sources.Contains(source))throw new ArgumentException("source");
         return Path.Combine(folder,"toast-"+source+".bin");
     }

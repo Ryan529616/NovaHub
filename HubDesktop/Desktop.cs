@@ -479,6 +479,20 @@ sealed class Desktop : Form {
                 var request=Regex.Match(text,@"\Asocial:line-recent:([0-9a-f]{16}):(inbox-[0-9a-f]{32}|line-\d{1,10}-\d{1,20})\z");
                 if(request.Success){RecentLine(view,request.Groups[1].Value,request.Groups[2].Value);return;}
                 if(!loaded||!Visible||!ContainsFocus)return;
+                var clean=Regex.Match(text,@"\Asocial:clean:(read|photos):(instagram|messenger|line|threads):([0-9]{1,10})\z");
+                if(clean.Success){
+                    int rev;
+                    if(!Int32.TryParse(clean.Groups[3].Value,out rev))return;
+                    var source=clean.Groups[2].Value;
+                    var result="busy";
+                    if(agreed&&signIn==null&&!readingLine&&forgetting.Count==0&&inboxSources!=null){
+                        result=social.Clean(clean.Groups[1].Value,source,rev);
+                        if(result=="ok"&&source=="line")inboxSources.CancelScan();
+                    }
+                    ShowSocial(false);
+                    web.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new{type="hub-clean-result",result,source,revision=rev}));
+                    return;
+                }
                 if(text.StartsWith("social:open:")){OpenSocial(text.Substring(12));return;}
                 if(text=="social:windows"){AskWindows();return;}
                 if(text.StartsWith("social:retry:")&&signIn==null&&inboxSources!=null){

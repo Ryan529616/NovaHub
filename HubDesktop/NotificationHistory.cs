@@ -51,6 +51,16 @@ sealed class NotificationHistory {
         public long lineSince;
         public bool pauseSync;
         public long instagramSince;
+        internal Record ForPruning(){
+            // Save replaces entries/windows and prunes these collections in place.
+            var next=(Record)MemberwiseClone();
+            next.inbox=new Dictionary<string,InboxChoice>(inbox);
+            next.choices=new Dictionary<string,string>(choices);
+            next.igNames=new Dictionary<string,string>(igNames);
+            next.igDisplayNames=new Dictionary<string,string>(igDisplayNames);
+            next.igGroups=new List<string>(igGroups);
+            return next;
+        }
     }
     readonly string folder;
     readonly Dictionary<string,Record> data=new Dictionary<string,Record>();
@@ -291,6 +301,15 @@ sealed class NotificationHistory {
             }finally{Array.Clear(bytes,0,bytes.Length);}
         }catch(Exception){errors.Add(source);}
         finally{try{if(File.Exists(temp))File.Delete(temp);}catch(Exception){errors.Add(source);}}
+    }
+    internal bool Prune(string source,List<SocialItem> kept,HashSet<string> seen){
+        if(Error||unreadable.Contains(source))return false;
+        var previous=data[source];
+        data[source]=previous.ForPruning();
+        Save(source,kept,seen);
+        if(!Error)return true;
+        data[source]=previous;
+        return false;
     }
     internal void Clear(string source){
         var file=FileFor(source);

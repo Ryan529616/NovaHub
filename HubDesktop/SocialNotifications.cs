@@ -313,8 +313,11 @@ sealed partial class SocialNotifications {
     // scan is independent of notification delivery or a complete history.
     readonly Dictionary<string,long> attempts=new Dictionary<string,long>();
     readonly Dictionary<string,long> successes=new Dictionary<string,long>();
+    readonly Dictionary<string,long> retries=new Dictionary<string,long>();
+    internal void Retry(string name,long when){if(when>0)retries[name]=when;else retries.Remove(name);}
+    internal bool AccountMismatch(string name){return states.ContainsKey(name)&&states[name]=="account";}
     internal object ListChecks(){
-        return new {attempts=attempts,successes=successes};
+        return new {attempts=attempts,successes=successes,retries=retries};
     }
     internal object SyncPulse(){
         return new {type="hub-inbox-checks-v1",revision=revision,checks=ListChecks(),lastReceived=history.Last};
@@ -411,6 +414,7 @@ sealed partial class SocialNotifications {
             photoSources=rows.Where(x=>x.avatarKind!=null).GroupBy(x=>x.avatarKind).ToDictionary(g=>g.Key,g=>g.Count())};
     }
     internal void ResetSource(string name){
+        retries.Remove(name);
         states.Remove(name);icons.Remove(name);
         nativeUnread.Remove(name);
         SocialLinks.Forget(name);
@@ -523,7 +527,7 @@ sealed partial class SocialNotifications {
         var key=arrivedNow&&rows.Any(i=>i.key==arrivalKey&&!i.muted)?arrivalKey:null;
         if(key==null)pop=false;
         return new {type="hub-social-v1",agreed=agreed,signing=signing,login=Sources.ToDictionary(s=>s,s=>AppHome.SignedIn(s)),revision=++revision,state=State,items=rows.ToArray(),off=disabled.ToArray(),pop=pop,arrival=key,opens=true,sources=states,
-            lastReceived=history.Last,checks=ListChecks(),historyError=history.Error||lineArchive.Error||inboxArchives.Values.Any(p=>p.Error),
+            lastReceived=history.Last,checks=ListChecks(),usage=agreed?StorageUsage():null,historyError=history.Error||lineArchive.Error||inboxArchives.Values.Any(p=>p.Error),
             lineSync=SyncStatus(),messengerSync=MessengerStatus(),instagramSync=InstagramStatus()};
     }
     static long Millis(){return (DateTimeOffset.UtcNow.ToFileTime()-116444736000000000L)/10000L;}
@@ -1211,7 +1215,7 @@ sealed partial class SocialNotifications {
             File.WriteAllLines(prefs,next.ToArray());
             generation++;
             disabled.Clear();disabled.UnionWith(next);
-            attempts.Remove(name);successes.Remove(name);
+            attempts.Remove(name);successes.Remove(name);retries.Remove(name);
             if(name=="messenger"){watchingMessenger=false;lastMessengerSequence=0;messengerCollected=messengerDiscarded=messengerRepaired=0;}
             if(name=="instagram"){
                 igStarted=Millis();igWatching=igEligible=igMatched=igAdded=igBackfilled=0;igAtCapacity=false;
