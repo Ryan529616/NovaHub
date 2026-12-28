@@ -245,6 +245,8 @@
 /* Shared surfaces for chat, project navigation, tools, and desktop notifications. */
 .modern .shell{--focus:color-mix(in srgb,var(--desk-ink) 65%,var(--paper));--halo:var(--desk-tint)}
 .modern .veil:not(.conceal){background:rgb(20 22 45 / 33%);backdrop-filter:blur(3px)}
+.modern .first-run .dialog{color:var(--ink);background:var(--paper);border:1px solid var(--line)}
+.modern .first-run .dialog:has(.first-choice){width:min(496px,100%);padding:clamp(17px,4vw,28px)}
 .modern .shell .dialog,body:has(.hub-frame) dialog.social-panel{
   border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 70px #11122c2b,0 3px 12px #11122c0a;
   scrollbar-width:thin;scrollbar-color:var(--border) transparent

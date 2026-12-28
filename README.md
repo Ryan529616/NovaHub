@@ -4,9 +4,9 @@
 
 See a change of plans on LINE and a café invite on Instagram in the same list. Set a reminder, or pick just those two messages for an AI draft. **Reply in the original app.**
 
-Start with LINE notification previews on your PC. No extra LINE pairing or AI account is required for that first step.
+**Try it without an account.** Choose **Try demo** on first launch. Already set up? Open **Settings → Chats & social → Demo mode**. Find the café invite, set a reminder, then pick two messages for a draft.
 
-**[Download for Windows x64 · v0.3.0](https://github.com/Ryan529616/agent-hub/releases/download/v0.3.0/Agent-Hub-0.3.0-setup.exe)** · [Release notes and SHA-256](https://github.com/Ryan529616/agent-hub/releases/tag/v0.3.0) · [35-second demo (MP4)](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub.mp4) · [繁體中文](README.zh-TW.md)
+**[Download for Windows x64 · v0.4.0](https://github.com/Ryan529616/agent-hub/releases/download/v0.4.0/Agent-Hub-0.4.0-setup.exe)** · [Release notes and SHA-256](https://github.com/Ryan529616/agent-hub/releases/tag/v0.4.0) · [35-second demo (MP4)](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub.mp4) · [繁體中文](README.zh-TW.md)
 
 The installer is unsigned. Social connections are optional and unofficial. Review the [account and data risks](#before-you-connect) before signing in.
 
@@ -15,7 +15,16 @@ The installer is unsigned. Social connections are optional and unofficial. Revie
   <img src="docs/inbox-tour.gif" alt="Switching from a LINE conversation to an Instagram invitation, setting a one-hour reminder and finding it in Later">
 </picture>
 
-*Agent Hub v0.3.0. Fictional messages and simulated connections.* [Full screenshot](docs/social-inbox.png)
+*Agent Hub v0.4.0. Fictional messages and simulated connections.* [Full screenshot](docs/social-inbox.png)
+
+<details>
+<summary>See the new first-run screen and what Demo mode does</summary>
+
+![Choose the social inbox, a sample workspace or AI chats](docs/start.png)
+
+Demo mode uses fictional messages. Try search, pinning, muting, Later, an editable prompt, the sample chat and a separate light or dark theme. Changes stay in memory and disappear on **Reset** or **Exit demo**. Demo actions never connect accounts, send messages, change real settings or call AI. An existing workspace continues its own background activity.
+
+</details>
 
 ## One Saturday ride, four conversations
 
@@ -30,7 +39,7 @@ Mina moved the meeting point on LINE. Leo found a café on Instagram. June has a
 
 ![Two previews selected across LINE and Instagram with sender names unchecked](docs/review.png)
 
-Choose **Summarize**, **Draft a reply** or **Find plans**, then **Preview draft**. Nothing is selected by default. Choose up to ten text previews. Names are optional, and a message can still identify someone.
+In the live inbox, choose **Summarize**, **Draft a reply** or **Find plans**, then **Preview draft**. Nothing is selected by default. Choose up to ten text previews. Names are optional, and a message can still identify someone.
 
 - **Copy draft** puts the reviewed prompt on the system clipboard.
 - **Prepare for AI** lets you fill an empty composer in an eligible private AI chat or a single-agent room without guests, invitations or Hub tool permissions. This draft stays in memory. Pressing **Send** in the AI chat shares it with the provider and saves it in chat history.
@@ -40,22 +49,33 @@ Choose **Summarize**, **Draft a reply** or **Find plans**, then **Preview draft*
 
 ## Get started on Windows
 
-1. Use **64-bit Windows 10 1809 or later**. Tested on Windows 11. Browser connections use Microsoft Edge WebView2. Compare the installer hash with [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.3.0/SHA256SUMS.txt).
+1. Use **64-bit Windows 10 1809 or later**. Tested on Windows 11. Browser connections use Microsoft Edge WebView2. Compare the installer hash with [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.4.0/SHA256SUMS.txt).
 
    ```powershell
-   Get-FileHash .\Agent-Hub-0.3.0-setup.exe -Algorithm SHA256
+   Get-FileHash .\Agent-Hub-0.4.0-setup.exe -Algorithm SHA256
    ```
 
-2. Run the installer. On first launch, you can skip all connections. Change language, appearance or sounds in **Settings → General**. Some advanced options still appear in Traditional Chinese.
-3. Open **Social inbox** on the left. Read the notice, then decide whether to enable social connections. Under **Sources**, turn on the app you want to try. For LINE, keep the desktop app running with notifications enabled. For the other three, sign in through the official window.
-4. Wait for a new notification or an available inbox preview. If a sign-in was interrupted, use **Resume sign-in**. Turning off a source clears its saved Hub previews, reminders and avatar cache.
+2. Choose **Open social inbox**, **Try demo** or **Set up AI chats**. Choosing the inbox sets your start screen. You still decide separately whether to grant notification access. Existing installations keep their previous start behavior.
+3. To try a real source, open **Social inbox → Sources** and enable one app. Keep LINE running with desktop notifications enabled. Notification previews need no extra LINE pairing. For Instagram, Messenger or Threads, use the official sign-in window. If interrupted, choose **Resume sign-in**.
+4. Select **Sources** to compare the last successful list check with the last received message. A fresh list check with no new messages is normal. An offline or stale list may show older previews. Use **Retry** when available. Turning a source off clears its saved Hub history, reminders and avatar cache.
+
+<details>
+<summary>How to read sync status and change your start screen</summary>
+
+![Successful checks, latest receipts and one simulated connection failure](docs/sources.png)
+
+A check only covers the list loaded on this PC. It cannot prove that the platform delivered every message. A ready list without another successful check for 45 seconds is marked potentially out of date. The last successful check is tracked for the current session. Choose **Start in the social inbox** in this panel to change what opens next time.
+
+Change language, appearance and sounds in **Settings → General**. Some advanced options remain in Traditional Chinese.
+
+</details>
 
 <details>
 <summary>Upgrading from 0.2.0 or enabling automatic updates</summary>
 
-The original 0.2.0 installer needs one manual upgrade. Save your work, exit Hub from the tray and install 0.3.0 in the same location.
+The original 0.2.0 installer needs one manual upgrade. Save your work, exit Hub from the tray and install 0.4.0 in the same location.
 
-In 0.3.0, right-click the Windows tray icon and open **軟體更新**. Select **立即檢查更新** for a one-time check or **閒置時自動更新** to opt in. When enabled, Hub checks GitHub on startup and every six hours. Installation waits for two minutes in the tray and an idle service. Jobs, uploads, drafts, sign-ins and other connected clients can delay it.
+Since 0.3.0, right-click the Windows tray icon and open **軟體更新**. Select **立即檢查更新** for a one-time check or **閒置時自動更新** to opt in. When enabled, Hub checks GitHub on startup and every six hours. Installation waits for two minutes in the tray and an idle service. Jobs, uploads, drafts, sign-ins and other connected clients can delay it.
 
 The updater checks the stable release, filenames, GitHub asset digests and checksum file. These checks rely on the same GitHub release and cannot independently establish publisher identity. A failed installation blocks automatic retries for that version.
 

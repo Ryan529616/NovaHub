@@ -4,7 +4,7 @@ import {ArrowRight,CalendarDays,ChevronLeft,Copy,Download} from 'lucide-vue-next
 import {calendarFile,localStamp,makeDraft,maxSelection,receiptText} from './socialAssist'
 import SocialText from './SocialText.vue'
 
-const props=defineProps({items:{type:Array,required:true},english:Boolean,thread:Boolean,canPrepare:Boolean})
+const props=defineProps({items:{type:Array,required:true},english:Boolean,thread:Boolean,canPrepare:Boolean,demo:Boolean})
 const emit=defineEmits(['close','prepare'])
 const tr=(zh,en)=>props.english?en:zh
 const platforms={instagram:'Instagram',messenger:'Messenger',threads:'Threads',line:'LINE'}
@@ -87,8 +87,8 @@ function saveEvent(){
     <div class="assist-head">
       <button type="button" class="plain" :aria-label="tr('返回收件匣','Back to inbox')" @click="close"><ChevronLeft/></button>
       <h2 id="social-title">{{calendar?tr('行程草稿','Calendar draft'):editing?tr('檢查提問草稿','Review draft'):tr('整理來訊','Message assistant')}}</h2>
-      <button v-if="!calendar" type="button" class="quiet" @click="calendar=true;feedback=''"><CalendarDays/>{{tr('建立行程','New event')}}</button>
-      <button v-else type="button" class="quiet" @click="calendar=false;feedback=''">{{tr('回到草稿','Back to messages')}}</button>
+      <button v-if="!calendar&&!demo" type="button" class="quiet" @click="calendar=true;feedback=''"><CalendarDays/>{{tr('建立行程','New event')}}</button>
+      <button v-else-if="calendar" type="button" class="quiet" @click="calendar=false;feedback=''">{{tr('回到草稿','Back to messages')}}</button>
     </div>
     <div class="assist-body" :key="calendar?'calendar':editing?'draft':'pick'">
       <form v-if="calendar" @submit.prevent="saveEvent" autocomplete="off">
@@ -134,9 +134,10 @@ function saveEvent(){
           <button type="button" class="quiet" @click="revise">{{tr('重新選取並重建草稿','Reselect and reset draft')}}</button>
         </div>
         <textarea v-model="draft" class="editor" :aria-label="tr('提問草稿','Prompt draft')" spellcheck="false" autocomplete="off"></textarea>
-        <p class="note">{{tr('請先刪除內文中的個資。複製會放入系統剪貼簿。把草稿貼到 AI 對話並送出後，該服務會收到內容。','Remove personal details. Copy uses the system clipboard. Sending this draft in an AI chat shares it with that provider.')}}</p>
+        <p v-if="demo" class="note">{{tr('這是用範例訊息組成的提問。你可以修改文字，示範模式不會送到 AI 或剪貼簿。','This editable prompt uses sample messages. Demo mode never sends it to an AI or the clipboard.')}}</p>
+        <p v-else class="note">{{tr('請先刪除內文中的個資。複製會放入系統剪貼簿。把草稿貼到 AI 對話並送出後，該服務會收到內容。','Remove personal details. Copy uses the system clipboard. Sending this draft in an AI chat shares it with that provider.')}}</p>
         <p v-if="canPrepare" class="note">{{tr('帶入時還要另選目標並確認，只填入輸入框。','Choose a destination and confirm to fill its input. You send it yourself.')}}</p>
-        <p v-else class="note">{{tr('若要直接帶入草稿，請先連接私人 AI，或建立沒有邀請、訪客與工具權限的單一 AI 聊天室。','To fill a chat directly, connect a private AI or create a single-agent room without invites, guests or tools.')}}</p>
+        <p v-else-if="!demo" class="note">{{tr('若要直接帶入草稿，請先連接私人 AI，或建立沒有邀請、訪客與工具權限的單一 AI 聊天室。','To fill a chat directly, connect a private AI or create a single-agent room without invites, guests or tools.')}}</p>
       </template>
       <p v-if="feedback" role="status">{{feedback}}</p>
     </div>
@@ -146,7 +147,8 @@ function saveEvent(){
         <button type="button" class="primary" :disabled="!preview" @click="review">{{tr('預覽草稿','Preview draft')}}<ArrowRight/></button>
       </template>
       <template v-else>
-        <button type="button" :class="canPrepare?'quiet':'primary'" :disabled="!draft.trim()" @click="copyDraft"><Copy/>{{tr('複製提問草稿','Copy draft')}}</button>
+        <button v-if="demo" type="button" class="primary" @click="close">{{tr('完成體驗','Done')}}</button>
+        <button v-else type="button" :class="canPrepare?'quiet':'primary'" :disabled="!draft.trim()" @click="copyDraft"><Copy/>{{tr('複製提問草稿','Copy draft')}}</button>
         <button v-if="canPrepare" type="button" class="primary" :disabled="!draft.trim()" @click="emit('prepare',draft)">{{tr('帶到 AI 輸入框','Prepare for AI')}}<ArrowRight/></button>
       </template>
     </div>

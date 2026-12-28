@@ -2,7 +2,7 @@
 import {computed,nextTick,onMounted,ref,watch} from 'vue'
 import {Search,X,ChevronRight,ChevronDown,SlidersHorizontal,MessagesSquare,Smartphone,HardDrive,PanelTop,
  Languages,Palette,Volume2,VolumeX,Inbox,Users,FolderTree,LayoutTemplate,GitBranch,PanelsTopLeft,
- Activity,Orbit,Cable,Wrench,Plug,UserPlus,Bookmark,Files,Trash2,ListChecks} from 'lucide-vue-next'
+ Activity,Orbit,Cable,Wrench,Plug,UserPlus,Bookmark,Files,Trash2,ListChecks,FlaskConical} from 'lucide-vue-next'
 import {tr,english,setEnglish} from './language'
 import Face from './Face.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
@@ -30,7 +30,8 @@ const groups=computed(()=>[
    p.designTarget&&option('layout',PanelsTopLeft,'自訂版面','Customize layout','調整欄位、元件和配色','Arrange panels and change the accent color',{keywords:'自由排版 顏色 layout'})
  ]},
  {id:'chats',icon:MessagesSquare,title:tr('聊天與社群','Chats & social'),items:[
-   p.social&&option('sources',Inbox,'社群通知來源','Social inbox sources','管理 LINE、Instagram、Messenger 和 Threads','Manage LINE, Instagram, Messenger and Threads',{keywords:'IG 收件匣 同步 登入 login sync 配對'}),
+   p.social&&option('sources',Inbox,'通知來源與同步狀態','Sources & sync status','管理 LINE、Instagram、Messenger 和 Threads','Manage LINE, Instagram, Messenger and Threads',{keywords:'IG 收件匣 同步 登入 login sync 配對 啟動 startup'}),
+   p.community&&option('demoInbox',FlaskConical,'示範模式','Demo mode','用範例來訊體驗社群收件匣','Try the social inbox with sample messages',{keywords:'demo sample 免登入 試用'}),
    p.community&&option('friends',Users,'好友與私訊','Friends and messages','管理社群好友與對話','Manage friends and direct messages'),
    option('organize',FolderTree,'分類與置頂','Organize chats','變更聊天室分類、順序與置頂','Edit categories, order and pins',{keywords:'排序 釘選'}),
    option('templates',LayoutTemplate,'聊天室範本','Chat templates','儲存常用成員、工具與回答方式','Reuse agents, tools and instructions',{view:true}),

@@ -4,9 +4,9 @@
 
 朋友在 LINE 改了集合地點，另一個人在 IG 約咖啡。兩則來訊放在同一份清單，晚點再回的先設提醒，需要整理時才挑給 AI。**回覆時再開原平台。**
 
-只想先試試看？可以從電腦上的 LINE 通知預覽開始，不必另外配對 LINE，也不必登入 AI。
+**不必登入就能試。** 第一次開啟選「先用範例試試」。已經用過 Agent Hub 的人，到「設定 → 聊天與社群 → 示範模式」。先找出咖啡邀約，設個提醒，再挑兩則訊息試著整理行程。
 
-**[下載 Windows x64 版 · v0.3.0](https://github.com/Ryan529616/agent-hub/releases/download/v0.3.0/Agent-Hub-0.3.0-setup.exe)** · [版本說明與 SHA-256](https://github.com/Ryan529616/agent-hub/releases/tag/v0.3.0) · [35 秒繁中示範影片（MP4）](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub-zh-TW.mp4) · [English](README.md)
+**[下載 Windows x64 版 · v0.4.0](https://github.com/Ryan529616/agent-hub/releases/download/v0.4.0/Agent-Hub-0.4.0-setup.exe)** · [版本說明與 SHA-256](https://github.com/Ryan529616/agent-hub/releases/tag/v0.4.0) · [35 秒繁中示範影片（MP4）](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub-zh-TW.mp4) · [English](README.md)
 
 安裝檔尚未簽章。社群連線預設關閉，採非官方方式連接，可能影響帳號使用。登入前請先看[連線風險](#兩個預設關閉的功能)與[資料保存方式](#資料放在哪裡)。
 
@@ -15,7 +15,16 @@
   <img src="docs/inbox-tour-zh-TW.gif" alt="從 LINE 的集合通知切到 Instagram 的咖啡邀約，設好一小時後提醒，再到稍後清單查看">
 </picture>
 
-*使用 v0.3.0 介面、虛構對話與模擬連線。* [看完整靜態畫面](docs/social-inbox-zh-TW.png)
+*使用 v0.4.0 介面、虛構對話與模擬連線。* [看完整靜態畫面](docs/social-inbox-zh-TW.png)
+
+<details>
+<summary>查看初次設定和示範模式的操作範圍</summary>
+
+![初次使用可選社群收件匣、範例體驗或 AI 聊天室](docs/start-zh-TW.png)
+
+示範模式使用虛構訊息。可以試搜尋、置頂、靜音、稍後提醒、提問草稿、示範聊天室和深淺色外觀。示範操作不會連接帳號、呼叫 AI、傳訊息或修改正式設定。重設或離開就會清空。如果原工作區已連線，原有的背景同步仍會照常執行。
+
+</details>
 
 ## 週六約騎，四個人用四種 App
 
@@ -32,7 +41,7 @@
 
 「整理重點」、「擬回覆」和「找約定」都會先產生可編輯的提問。預設不勾選任何來訊，每次最多 10 則。只有數量的通知無法選取。顯示名稱可以省略，內文本身仍可能包含個資。
 
-你可以複製草稿，或把它帶到已連接的私人 AI、沒有訪客與邀請且未授權工具的單一 AI 聊天室。確認後只填入空白輸入框，草稿僅留在記憶體。按下送出後，AI 服務才會收到內容，Hub 也會留下對話紀錄。
+在正式收件匣，你可以複製草稿，或把它帶到已連接的私人 AI、沒有訪客與邀請且未授權工具的單一 AI 聊天室。確認後只填入空白輸入框，草稿僅留在記憶體。按下送出後，AI 服務才會收到內容，Hub 也會留下對話紀錄。
 
 「建立行程」可依本機時區手動填寫資料，下載 `.ics` 檔後自行匯入，不會寄出邀請。
 
@@ -42,15 +51,26 @@
 
 支援 64 位元 Windows 10 1809 以上與 Windows 11，目前已在 Windows 11 測試。網頁連線需要 Microsoft Edge WebView2。
 
-1. 下載[安裝檔](https://github.com/Ryan529616/agent-hub/releases/download/v0.3.0/Agent-Hub-0.3.0-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.3.0/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
+1. 下載[安裝檔](https://github.com/Ryan529616/agent-hub/releases/download/v0.4.0/Agent-Hub-0.4.0-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.4.0/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
 
    ```powershell
-   Get-FileHash .\Agent-Hub-0.3.0-setup.exe -Algorithm SHA256
+   Get-FileHash .\Agent-Hub-0.4.0-setup.exe -Algorithm SHA256
    ```
 
-2. 第一次啟動可選填稱呼，略過所有連線。日後到「設定 → 一般」切換語言、外觀和提示音。部分進階選項仍使用繁體中文。
-3. 打開左側的「社群收件匣」。看完說明後自行決定是否啟用，再從「通知來源」開啟要試的平台。LINE 請先啟動桌面程式並允許通知，其他三個平台請在各自的官方視窗登入。
-4. 等一則新通知或可讀取的收件匣預覽。登入中斷時，可選「繼續登入」。**關閉來源會清除該平台在 Hub 的紀錄、提醒和頭像快取。**
+2. 首次啟動可以打開社群收件匣、試用範例，或設定 AI 聊天室。選社群後，下次會優先開啟收件匣。是否允許讀取通知會另外詢問。升級使用者保留原本的啟動方式。
+3. 在「社群收件匣 → 來源狀態」開啟想試的平台。啟動 LINE 桌面程式並允許通知即可先看預覽，不必另外配對。其他三個平台請在官方視窗登入。中斷時可選「繼續登入」。
+4. 點「來源狀態」查看上次成功讀取列表的時間與最近收件。列表正常但沒有新來訊時可以繼續等。離線或列表過期時，看到的可能是先前的預覽。可依狀態按「重試」。**關閉來源會清除該平台在 Hub 的紀錄、提醒和頭像快取。**
+
+<details>
+<summary>如何判讀同步狀態、變更啟動畫面</summary>
+
+![各來源的列表檢查與最近收件時間，包含一個模擬連線失敗的來源](docs/sources-zh-TW.png)
+
+成功檢查只代表 Hub 讀到了這台電腦上已載入的收件列表，不保證訊息完整。先前正常的列表超過 45 秒未再確認，會標示可能過期。成功檢查時間從本次啟動起計算。要變更啟動畫面，可在這裡切換「啟動時先打開社群收件匣」。
+
+到「設定 → 一般」切換語言、外觀和提示音。部分進階選項仍使用繁體中文。
+
+</details>
 
 從原版 0.2.0 升級，需要先儲存工作、從系統匣退出，再安裝到原本的位置。0.3.0 起可以選擇開啟[閒置時自動更新](#windows-自動更新)。
 

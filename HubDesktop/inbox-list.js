@@ -6,6 +6,7 @@
     /^https:\/\/www\.threads\.(net|com)\/messages$/.test(base)?'threads':
     base==='https://www.facebook.com/messages'?'messenger':''
   if(!site||location.search||location.hash||window!==window.top||!document.hidden)return {state:'route'}
+  if(typeof navigator!=='undefined'&&navigator.onLine===false)return {state:'offline'}
   const shown=e=>e&&e.isConnected&&e.getClientRects().length&&!e.closest('[aria-hidden=true],[hidden],[inert]')
   const has=q=>[...document.querySelectorAll(q)].some(shown)
   if(has('input[type=password],[autocomplete=current-password]'))return {state:'login'}

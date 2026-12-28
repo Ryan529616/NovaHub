@@ -1271,10 +1271,31 @@ static class SocialNotificationsTest {
             Check(!HubRelease.DownloadHost(new Uri(bad)));
         Console.WriteLine("PASS stable release version order, strict assets, hash manifest and redirect hosts");
     }
+    static void CheckListChecks(string folder){
+        var feed=new SocialNotifications(folder);
+        var changes=new InboxChanges();
+        var json=new JavaScriptSerializer();
+        Func<string> pulse=()=>json.Serialize(feed.SyncPulse());
+        var r=LineInbox.Parse("Sample, do not forward this text, 昨天");
+        var page=new InboxPage{state="ready",rows=new List<InboxRow>{r}};
+        feed.Accept("line",page,changes,p=>Check(!p));
+        var first=pulse();
+        Check(first.Contains("\"successes\":{\"line\":")&&!first.Contains("do not forward")&&!first.Contains("avatar")&&!first.Contains("items"));
+        var success=first.Split(new[]{"\"successes\":"},StringSplitOptions.None)[1].Split('}')[0];
+        feed.Accept("line",InboxPage.Failed("offline"),changes,p=>Check(!p));
+        Check(pulse().Contains("\"successes\":"+success+"}"));
+        Check(json.Serialize(feed.Packet(false)).Contains("\"line\":\"offline\""));
+        Check(feed.Command("toggle:line"));
+        Check(pulse().Contains("\"successes\":{}")&&pulse().Contains("\"attempts\":{}"));
+        feed.Accept("line",page,changes,p=>Check(false));
+        Check(pulse().Contains("\"successes\":{}"));
+        Console.WriteLine("PASS list success survives offline, clears on disable, no messages in health pulse");
+    }
     public static void Main(string[] args){
         var temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"HubSocial-"+Guid.NewGuid().ToString("N")));
         try{
             CheckUpdateFeed();
+            CheckListChecks(Path.Combine(temp.FullName,"list-checks"));
             CheckInboxChoices(Path.Combine(temp.FullName,"inbox-choices"));
             CheckSocialDisplay(Path.Combine(temp.FullName,"timeline"));
             CheckAlreadyRead(Path.Combine(temp.FullName,"alreadyread"));
@@ -1563,12 +1584,12 @@ static class SocialNotificationsTest {
             }
             Console.WriteLine("PASS native IDs, origin checks, timestamp, dedup, read, privacy, source settings, revocation");
         }finally{
-            foreach(string name in new[]{"links","timeline","alreadyread","line-caption","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
+            foreach(string name in new[]{"links","timeline","alreadyread","line-caption","list-checks","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
                 var timeline=Path.Combine(temp.FullName,name);
                 if(Directory.Exists(timeline)){
                     foreach(var source in SocialNotifications.Sources)new NotificationHistory(timeline).Clear(source);
                     new LinePreviewPhotos(timeline).Clear();
-                    if(name=="sync")File.Delete(Path.Combine(timeline,"social-disabled.txt"));
+                    if(name=="sync"||name=="list-checks")File.Delete(Path.Combine(timeline,"social-disabled.txt"));
                     Directory.Delete(timeline);
                 }
             }

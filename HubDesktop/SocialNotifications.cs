@@ -309,6 +309,16 @@ sealed partial class SocialNotifications {
     readonly HashSet<string> seen=new HashSet<string>();
     readonly List<SocialItem> rows=new List<SocialItem>();
     readonly Dictionary<string,string> states=new Dictionary<string,string>();
+    // Ephemeral, per-source observations of the inbox list. A successful
+    // scan is independent of notification delivery or a complete history.
+    readonly Dictionary<string,long> attempts=new Dictionary<string,long>();
+    readonly Dictionary<string,long> successes=new Dictionary<string,long>();
+    internal object ListChecks(){
+        return new {attempts=attempts,successes=successes};
+    }
+    internal object SyncPulse(){
+        return new {type="hub-inbox-checks-v1",revision=revision,checks=ListChecks(),lastReceived=history.Last};
+    }
     readonly Dictionary<string,int> arrived=new Dictionary<string,int>();
     readonly Dictionary<string,int> imported=new Dictionary<string,int>();
     readonly Dictionary<string,int> nativeUnread=new Dictionary<string,int>();
@@ -378,7 +388,7 @@ sealed partial class SocialNotifications {
         return true;
     }
     internal object Diagnostics(){
-        return new {links=Sources.ToDictionary(s=>s,s=>SocialLinks.Count(s)),lastOpen=lastOpen,sources=states,received=arrived,imported=imported,nativeUnread=nativeUnread,
+        return new {links=Sources.ToDictionary(s=>s,s=>SocialLinks.Count(s)),lastOpen=lastOpen,sources=states,checks=ListChecks(),received=arrived,imported=imported,nativeUnread=nativeUnread,
             totals=Sources.ToDictionary(s=>s,s=>rows.Count(x=>x.source==s)),
             readPreviews=Sources.ToDictionary(s=>s,s=>rows.Count(x=>x.source==s&&x.listOnly)),
             igTargets=rows.Count(i=>i.igRoute),igConversations=rows.Where(i=>i.igRoute).Select(i=>i.threadKey).Distinct().Count(),
@@ -513,7 +523,7 @@ sealed partial class SocialNotifications {
         var key=arrivedNow&&rows.Any(i=>i.key==arrivalKey&&!i.muted)?arrivalKey:null;
         if(key==null)pop=false;
         return new {type="hub-social-v1",agreed=agreed,signing=signing,login=Sources.ToDictionary(s=>s,s=>AppHome.SignedIn(s)),revision=++revision,state=State,items=rows.ToArray(),off=disabled.ToArray(),pop=pop,arrival=key,opens=true,sources=states,
-            lastReceived=history.Last,historyError=history.Error||lineArchive.Error||inboxArchives.Values.Any(p=>p.Error),
+            lastReceived=history.Last,checks=ListChecks(),historyError=history.Error||lineArchive.Error||inboxArchives.Values.Any(p=>p.Error),
             lineSync=SyncStatus(),messengerSync=MessengerStatus(),instagramSync=InstagramStatus()};
     }
     static long Millis(){return (DateTimeOffset.UtcNow.ToFileTime()-116444736000000000L)/10000L;}
@@ -1027,6 +1037,11 @@ sealed partial class SocialNotifications {
             if(archivePhotos&&(dirty||updatedPhoto))SyncInboxPhotos(source);
             if(source=="line"&&(dirty||attachedLine)&&!history.Error)lineArchive.Sync(rows);
         }
+        // Report only completed reads. Auth prompts, retries and a suspended
+        // WebView must not advance the most recent successful read.
+        if(page.state!="signingIn"&&page.state!="starting")attempts[source]=Millis();
+        if(page.state=="ready"&&page.rows!=null)successes[source]=attempts[source];
+        if(page.state=="account")successes.Remove(source);
         if(changed)emit(pop);
     }
     internal bool Apply(Snapshot batch){
@@ -1196,6 +1211,7 @@ sealed partial class SocialNotifications {
             File.WriteAllLines(prefs,next.ToArray());
             generation++;
             disabled.Clear();disabled.UnionWith(next);
+            attempts.Remove(name);successes.Remove(name);
             if(name=="messenger"){watchingMessenger=false;lastMessengerSequence=0;messengerCollected=messengerDiscarded=messengerRepaired=0;}
             if(name=="instagram"){
                 igStarted=Millis();igWatching=igEligible=igMatched=igAdded=igBackfilled=0;igAtCapacity=false;

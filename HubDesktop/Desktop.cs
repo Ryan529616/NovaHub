@@ -189,12 +189,20 @@ sealed class Desktop : Form {
         var query=view.ExecuteScriptAsync("window===top && window.agentHubUpdateIdle?.()===true");
         return await Task.WhenAny(query,Task.Delay(4000))==query&&await query=="true"&&view==web&&CanUpdate();
     }
+    DateTime nextPulse;
+    void ReportListChecks(){
+        if(!agreed||closing||!loaded||!Visible||web==null||!Local(web.Source))return;
+        // Send only times during an idle inbox. No images or messages.
+        try{web.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(social.SyncPulse()));}
+        catch(COMException){}catch(InvalidOperationException){}
+    }
     async void PollSocial(object sender,EventArgs args){
         if(closing)return;
         service.Keep();
         CheckConsent();
         if(!agreed)return;
         indicators.FlushPending(social.AudibleUnreadFor);inboxSources.Poll();
+        if(DateTime.UtcNow>=nextPulse){nextPulse=DateTime.UtcNow.AddSeconds(12);ReportListChecks();}
         await social.Poll(ShowSocial);
     }
     // Reading other apps starts only after the owner agreed on the page, and stops the moment they take it back.
@@ -473,6 +481,13 @@ sealed class Desktop : Form {
                 if(!loaded||!Visible||!ContainsFocus)return;
                 if(text.StartsWith("social:open:")){OpenSocial(text.Substring(12));return;}
                 if(text=="social:windows"){AskWindows();return;}
+                if(text.StartsWith("social:retry:")&&signIn==null&&inboxSources!=null){
+                    string source=text.Substring(13);
+                    if(SocialNotifications.Sources.Contains(source)&&social.Enabled(source)&&!forgetting.Contains(source)){
+                        inboxSources.Reset(source);ShowSocial(false);inboxSources.Poll();
+                    }
+                    return;
+                }
                 if(text.StartsWith("social:login:")&&SocialNotifications.Sources.Contains(text.Substring(13))){SignIn(text.Substring(13));return;}
                 if(text.StartsWith("social:logout:")&&SocialNotifications.Sources.Contains(text.Substring(14))){
                     string gone=text.Substring(14);

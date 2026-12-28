@@ -38,6 +38,9 @@ import AgentConnection from './AgentConnection.vue'
 import Welcome from './Welcome.vue'
 import AgentSessions from './AgentSessions.vue'
 import SocialInbox from './SocialInbox.vue'
+import FirstStart from './FirstStart.vue'
+import DemoInbox from './DemoInbox.vue'
+import {startInInbox,preferInbox} from './inboxStart'
 import {english,tr} from './language'
 import {eligibleDraftTargets,privatePrompt} from './socialWorkspace'
 import {Inbox,ChevronLeft} from 'lucide-vue-next'
@@ -130,6 +133,19 @@ const communityView=ref(null),communityDirectory=ref(null)
 const CommunityDirectory=defineAsyncComponent(()=>import('./CommunityDirectory.vue'))
 const socialView=ref(null),socialCounts=ref(null)
 const socialOpen=ref(false),dueCount=ref(0)
+const inDemo=ref(false),desktopInbox=isLocal&&!!window.chrome?.webview?.postMessage
+const pendingInbox=ref(false)
+function tryDemo(){inDemo.value=true}
+async function socialFirst(){
+  preferInbox(true)
+  await refresh(true)
+  pendingInbox.value=true
+}
+watch([pendingInbox,socialCounts,()=>settings.value.ready,inDemo],()=>{
+  if(!pendingInbox.value||!settings.value.ready||!socialCounts.value||inDemo.value||opening)return
+  pendingInbox.value=false
+  if(!modal.value&&!editing.value&&!communityOpen.value&&!pageOpen.value)socialView.value?.open()
+},{flush:'post'})
 const destinations=computed(()=>eligibleDraftTargets(rooms.value,catalog.value,agents.value))
 function showSocial(){
   if(!settings.value.ready||editing.value||modal.value)return
@@ -557,6 +573,7 @@ async function prepare(data){
   toast('已放進輸入框，確認後再送出');focus()
 }
 function setting(key,fromSettings=false){
+ if(key==='demoInbox'){tryDemo();return}
  settingsBack.value=fromSettings&&['dot','profile','phone','guests','pages','center','organize'].includes(key)
  if(key==='sources'){close();return socialView.value?.openSources()}
  if(key==='social'){close();return notifications()}
@@ -653,12 +670,13 @@ function bottom(){
 }
 function nearEnd(){let l=article.value;return !l||l.scrollHeight-l.scrollTop-l.clientHeight<90}
 function syncPrivate(agent){
+  if(inDemo.value||!settings.value.ready)return
   if(agent&&!['dot','duet','muse'].includes(agent))return
   void api('native-history',agent?{agent}:{}).catch(()=>{})
 }
-function syncOnShow(){if(!document.hidden)syncPrivate()}
+function syncOnShow(){if(!document.hidden&&!inDemo.value&&settings.value.ready&&initialized)syncPrivate()}
 function see(){
-  if(opening||covered.value||editing.value)return
+  if(opening||covered.value||editing.value||inDemo.value||!settings.value.ready)return
   const seq=isDM.value?Math.max(0,...items.value.map(m=>m.seq)):items.value.at(-1)?.seq
   if(!document.hidden && document.hasFocus() && room.value?.unread && seq && nearEnd() && !modal.value && !menu.value)
     api("seen",{room:current.value,seq}).catch(()=>{})
@@ -1013,7 +1031,7 @@ const navUnread=computed(()=>unreadCount.value+(socialCounts.value?.total||0))
 const menuLabel=computed(()=>'開啟選單'+(navUnread.value?'，'+navUnread.value+' 則未讀':''))
 // The native updater asks for one boolean. Unknown or unsaved state postpones the restart.
 function updateIdle(){
-  if(!initialized||opening||!settings.value.ready||status.value!=='ready'||modal.value||editing.value||
+  if(!initialized||opening||inDemo.value||!settings.value.ready||status.value!=='ready'||modal.value||editing.value||
      menu.value||pageOpen.value||communityOpen.value||busy.value||quote.value||
      (socialOpen.value&&socialView.value?.updateIdle?.()!==true)||
      privateDrafts.value.size||files.value.length||draft.value||pendingByRoom.size||
@@ -1047,11 +1065,11 @@ watch(unreadCount,n=>{
 },{immediate:true})
 onMounted(async()=>{
   if(isLocal&&window.chrome?.webview)window.agentHubUpdateIdle=updateIdle
-  syncOnShow()
   window.addEventListener('focus',syncOnShow)
   document.addEventListener('visibilitychange',syncOnShow)
   window.addEventListener('focus',see)
   document.addEventListener('keydown',keys);document.addEventListener('visibilitychange',see);window.addEventListener('resize',measure)
+  const deepLinked=!!location.hash
   const {id,mid,page}=restoreInitial()
   await refresh(true)
   opening=false
@@ -1059,6 +1077,8 @@ onMounted(async()=>{
   if(rooms.value.some(r=>r.id===id&&r.kind!=='demo'&&(!r.archived||mid)))await go(id,mid)
   else await go(fallback(rooms.value))
   if(page)showPage(page)
+  if(desktopInbox&&settings.value.ready&&startInInbox.value&&!deepLinked)pendingInbox.value=true
+  syncOnShow()
   if(!frame.value)return
   revealHub()
   document.addEventListener('visibilitychange',revealHub)
@@ -1084,7 +1104,8 @@ onUnmounted(()=>{
 </script>
 <template>
 <div ref="frame" class="hub-frame modern" :class="{designing:editing,communal:communityOpen,paging:!!pageOpen,tight:appearance.dense,slim:directoryHidden&&!editing&&!communityOpen}" :style="{'--desk-hue':palette[appearance.tint]}">
-  <div class="owner-rail" :inert="!!modal||editing" :aria-label="tr('工作區','Workspace')">
+  <DemoInbox v-if="inDemo" @close="inDemo=false"/>
+  <div class="owner-rail" :inert="!settings.ready||!!modal||editing" :aria-label="tr('工作區','Workspace')">
     <button class="rail-home" :title="tr('聊天','Chats')" :aria-label="tr('聊天','Chats')" :class="{here:!covered&&!quickAgents.some(a=>a.room?.id===current)}" @click="goHome"><img src="/orbit.svg" alt=""/></button>
     <button v-if="socialCounts" class="rail-social" :title="tr('社群收件匣','Social inbox')" :aria-label="tr('社群收件匣','Social inbox')" :aria-pressed="socialOpen" :class="{here:socialOpen}" @click="socialOpen?hideSocial():notifications()"><Inbox/><b v-if="socialCounts.total">{{socialCounts.total>99?'99+':socialCounts.total}}</b><span v-if="dueCount" class="rail-dot"></span></button>
     <button v-if="isLocal" :title="tr('社群空間','Community')" :aria-label="tr('社群空間','Community')" :class="{here:communityOpen&&!socialOpen}" @click="showCommunity('')"><Users/></button>
@@ -1097,7 +1118,8 @@ onUnmounted(()=>{
   </div>
   <div v-show="socialOpen" id="owner-social"></div>
 <div v-if="!settings.ready" class="veil first-run"><section class="dialog" role="dialog" aria-modal="true" :aria-label="tr('開始使用 Agent Hub','Get started with Agent Hub')">
-  <Welcome first :api="api" :beat="beat" @changed="refresh()" @done="welcomed"/></section></div>
+  <FirstStart v-if="isLocal" :api="api" :beat="beat" :desktop="desktopInbox" :connected="!!socialCounts" @changed="refresh()" @done="welcomed" @social="socialFirst" @demo="tryDemo"/>
+  <Welcome v-else first :api="api" :beat="beat" @changed="refresh()" @done="welcomed"/></section></div>
 <div class="shell" :class="{open:menu}" :inert="!settings.ready||socialOpen">
   <div v-if="menu" class="cover" @click="close"></div>
   <aside :inert="modal==='trash'||modal==='workspace'">
@@ -1119,7 +1141,7 @@ onUnmounted(()=>{
     <nav>
       <CommunityDirectory ref="communityDirectory" class="community-nav" v-if="isLocal&&status==='ready'" :collapsed="!communityOpen&&layout.collapsed.includes('community')" @enter="showCommunity"/>
       <div class="chat-nav">
-        <SocialInbox v-if="isLocal" ref="socialView" :api="api" :active="socialOpen" :destinations="destinations" :collapsed="layout.collapsed.includes('social')" :tasks="todo" @toggle="fold('social')" @summary="socialCounts=$event" @tasks="openPanel('inbox')" @feedback="toast" @show="showSocial" @close="hideSocial" @due="dueCount=$event" @prepare="socialDraft"/>
+        <SocialInbox v-if="isLocal" ref="socialView" :api="api" :active="socialOpen" :destinations="destinations" :collapsed="layout.collapsed.includes('social')" :tasks="todo" @toggle="fold('social')" @summary="socialCounts=$event" @tasks="openPanel('inbox')" @feedback="toast" @show="showSocial" @close="hideSocial" @due="dueCount=$event" @prepare="socialDraft" @demo="tryDemo"/>
         <section v-for="s in directoryRows" :key="s.id" :data-section="s.id">
           <div class="label">
             <button class="fold" :aria-expanded="!s.closed" @click="fold(s.id)"><ChevronRight/><span class="crop">{{english&&s.id==='rooms'&&s.name==='聊天室'?'Chat rooms':english&&s.id==='direct'&&s.name==='私訊'?'AI chats':s.name}}</span><b v-if="s.closed&&s.unread">{{s.unread}}</b></button>
