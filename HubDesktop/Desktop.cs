@@ -14,6 +14,49 @@ using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.Core;
 
+// Draw only while the first local document is being prepared. A delayed
+// service must never delay the form or hold the first usable frame back.
+sealed class StartupNotice : Label {
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action,uint param,out int value,uint flags);
+    readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=16};
+    readonly Stopwatch elapsed=new Stopwatch();
+    const string Loading="正在連接 Agent Hub…";
+    public StartupNotice(){
+        Dock=DockStyle.Fill;Text=Loading;TextAlign=ContentAlignment.MiddleCenter;
+        DoubleBuffered=true;
+        tick.Tick+=delegate{
+            if(!Visible||Text!=Loading||elapsed.ElapsedMilliseconds>=240)tick.Stop();
+            Invalidate();
+        };
+    }
+    protected override void OnVisibleChanged(EventArgs e){
+        base.OnVisibleChanged(e);
+        tick.Stop();
+        int enabled;
+        if(Visible&&Text==Loading&&!elapsed.IsRunning&&!SystemInformation.HighContrast&&
+           SystemParametersInfo(0x1042,0,out enabled,0)&&enabled!=0){
+            elapsed.Start();tick.Start();
+        }
+    }
+    protected override void OnPaint(PaintEventArgs e){
+        if(Text!=Loading||Parent==null){base.OnPaint(e);return;}
+        var window=FindForm();
+        float dpi=e.Graphics.DpiX/96f;
+        double rest=tick.Enabled?Math.Pow(Math.Max(0,1-elapsed.ElapsedMilliseconds/240.0),3):0;
+        int center=Height/2+(int)(9*dpi*rest),size=(int)(48*dpi);
+        if(window!=null&&window.Icon!=null)
+            e.Graphics.DrawIcon(window.Icon,new Rectangle((Width-size)/2,center-size-6,size,size));
+        var align=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix;
+        using(var heading=new Font("Segoe UI",16,FontStyle.Bold)){
+            TextRenderer.DrawText(e.Graphics,"Agent Hub",heading,new Rectangle(0,center,Width,(int)(38*dpi)),ForeColor,align);
+        }
+        int half=(int)(46*dpi*(1-rest));
+        if(half>0)using(var brush=new SolidBrush(SystemInformation.HighContrast?ForeColor:Color.FromArgb(115,103,230)))
+            e.Graphics.FillRectangle(brush,Width/2-half,center+(int)(48*dpi),half*2,Math.Max(2,(int)(2*dpi)));
+    }
+    protected override void Dispose(bool disposing){if(disposing)tick.Dispose();base.Dispose(disposing);}
+}
+
 sealed class Desktop : Form {
 #if FIXTURE
     const string NameKey=@"Local\AgentHubTestDesktop";
@@ -65,11 +108,14 @@ sealed class Desktop : Form {
     static readonly int TaskbarReady=RegisterWindowMessage("TaskbarButtonCreated");
     readonly EventWaitHandle open,quit;
     readonly System.Windows.Forms.Timer signals=new System.Windows.Forms.Timer{Interval=120};
-    readonly Label notice=new Label {Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Text="正在連接 Agent Hub…"};
+    readonly StartupNotice notice=new StartupNotice();
     readonly Indicators indicators;
     readonly SocialNotifications social=new SocialNotifications(Data,true);
     readonly Consent consent=new Consent();
     readonly Service service=new Service();
+#if !FIXTURE
+    DesktopUpdates updates;
+#endif
     InboxSources inboxSources;
     Form signIn;
     bool agreed;
@@ -90,10 +136,18 @@ sealed class Desktop : Form {
         ClientSize=new Size(Math.Min(1200,area.Width*9/10),Math.Min(820,area.Height*9/10));
         Controls.Add(notice);
         var handle=Handle;
-        ApplyFrame(false);
+        bool dark=false;
+        try{dark=Object.Equals(Microsoft.Win32.Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1),0);}
+        catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}catch(IOException){}
+        ApplyFrame(dark);
         HandleCreated+=delegate{ApplyFrame(darkFrame);};
         SystemColorsChanged+=delegate{ApplyFrame(darkFrame);};
         indicators=new Indicators(this,ShowHub,Retry,ExitUI,OpenTip);
+#if !FIXTURE
+        updates=new DesktopUpdates(indicators.Menu,service,CanUpdate,PageIdle,ExitUI,Record);
+        VisibleChanged+=delegate{updates.VisibilityChanged();};
+#endif
         indicators.LineTipChanged+=Record;
         signals.Tick+=delegate{
             if(quit.WaitOne(0)){ExitUI();return;}
@@ -122,7 +176,18 @@ sealed class Desktop : Form {
         socialTimer.Tick+=PollSocial;
         socialTimer.Start();
         PollSocial(this,EventArgs.Empty);
+        updates.Start();
 #endif
+    }
+    bool CanUpdate(){
+        return !closing&&!connecting&&loaded&&status=="ready"&&!Visible&&!IsWindowVisible(Handle)&&
+            service.Running&&signIn==null&&!readingLine&&forgetting.Count==0&&web!=null&&Local(web.Source);
+    }
+    async Task<bool> PageIdle(){
+        if(!CanUpdate())return false;
+        var view=web;
+        var query=view.ExecuteScriptAsync("window===top && window.agentHubUpdateIdle?.()===true");
+        return await Task.WhenAny(query,Task.Delay(4000))==query&&await query=="true"&&view==web&&CanUpdate();
     }
     async void PollSocial(object sender,EventArgs args){
         if(closing)return;
@@ -273,7 +338,7 @@ sealed class Desktop : Form {
         if(controller!=null){
             bool active=Visible&&WindowState!=FormWindowState.Minimized;
             if(active)controller.Bounds=ClientRectangle;
-            controller.IsVisible=active;
+            controller.IsVisible=active&&loaded;
         }
         Record();
     }
@@ -316,6 +381,9 @@ sealed class Desktop : Form {
                 controller!=null&&controller.IsVisible?"true":"false",social.State,social.Count,social.Unread,socialDisplayed);
             var sources=new JavaScriptSerializer().Serialize(social.Diagnostics());
             var frame=new JavaScriptSerializer().Serialize(new{theme=frameTheme,color=frameColor,applied=frameApplied,verified=frameVerified,badgeStyles});
+#if !FIXTURE
+            if(updates!=null)state=state.Substring(0,state.Length-1)+",\"updates\":"+new JavaScriptSerializer().Serialize(updates.Status())+"}";
+#endif
             string lifecycle=String.Format(System.Globalization.CultureInfo.InvariantCulture,
                 ",\"lineTipRequests\":{0},\"lineTipShown\":{1},\"lineTipClosed\":{2},\"lineTipFailed\":{3}",
                 indicators.LineTipRequests,indicators.LineTipShown,indicators.LineTipClosed,indicators.LineTipFailed);
@@ -436,8 +504,11 @@ sealed class Desktop : Form {
             socialDisplayed=-1;
             badgeStyles=0;
             loaded=e.IsSuccess&&Local(view.Source);
-            if(!loaded){SetStatus("down",hubCount);return;}
-            notice.Hide();FocusView();ShowSocial(false);
+            if(!loaded){
+                notice.Text="Agent Hub 載入失敗，請從系統匣重新連線。";
+                notice.Show();LayoutView();SetStatus("down",hubCount);return;
+            }
+            notice.Hide();LayoutView();FocusView();ShowSocial(false);
             string css=SocialBadges.Styles(Data);
             if(css.Length==0)return;
             try{
@@ -505,6 +576,9 @@ sealed class Desktop : Form {
     protected override void Dispose(bool disposing){
         if(disposing&&!IsDisposed){
             closing=true;signals.Dispose();socialTimer.Dispose();
+#if !FIXTURE
+            if(updates!=null)updates.Dispose();
+#endif
             if(signIn!=null)signIn.Dispose();
             if(inboxSources!=null)inboxSources.Dispose();
             if(controller!=null){controller.Close();controller=null;}
@@ -526,6 +600,9 @@ sealed class Desktop : Form {
     [STAThread] static int Main(string[] args){
         string action=args.Length==0?"show":args[0];
         if(args.Length>1||(action!="show"&&action!="--background"&&action!="--exit"&&action!="--probe"))return 64;
+#if !FIXTURE
+        if((action=="show"||action=="--background")&&InstalledHub.Updating())return 0;
+#endif
         bool first;
         using(var gate=new Mutex(true,NameKey,out first))
         using(var open=new EventWaitHandle(false,EventResetMode.AutoReset,NameKey+"Show"))

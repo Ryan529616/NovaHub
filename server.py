@@ -21,11 +21,13 @@ from phone import SETUP
 from rooms import Rooms
 from settings import DATA, HOME, PORT, ROOT
 from setup import Setup
+from update_gate import UpdateGate
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
-def web_app(hub, port=PORT, classroom=None, outside=None):
+def web_app(hub, port=PORT, classroom=None, outside=None, updates=None):
     setup=Setup(hub,classroom,outside)
+    if updates:updates.setup=setup
     # Only the owner on this computer may enter Community as the desktop operator.
     # The guest application deliberately omits this route.
     from community.desktop import CommunityOwner
@@ -136,6 +138,11 @@ def web_app(hub, port=PORT, classroom=None, outside=None):
     async def tick():
         while True:
             try:
+                if updates:
+                    updates.observe()
+                    if updates.held:
+                        await asyncio.sleep(1)
+                        continue
                 hub.direct.tick()
                 hub.uploads.expire()
                 await hub.own.rest()
@@ -175,16 +182,21 @@ def web_app(hub, port=PORT, classroom=None, outside=None):
         Route("/hub/{action}",change,methods=["POST"]),
         Mount("/", StaticFiles(directory=ROOT/"dist",html=True,check_dir=False))], lifespan=lifespan)
 
-    return local_guard(app,port)
+    guarded=local_guard(app,port)
+    return updates.wrap(guarded) if updates else guarded
 
-async def closing():
+async def closing(updates=None):
     """The desktop app starts this service and holds its input open. When the app ends, so does the service."""
     if "--child" not in sys.argv:
         await asyncio.Event().wait()
     loop,ended=asyncio.get_running_loop(),asyncio.Event()
     def watch():
-        while sys.stdin.buffer.read(1):pass
-        with contextlib.suppress(RuntimeError):loop.call_soon_threadsafe(ended.set)
+        try:
+            while line:=sys.stdin.buffer.readline(96):
+                if updates:
+                    loop.call_soon_threadsafe(updates.control,line.strip().decode("ascii","replace"))
+        finally:
+            with contextlib.suppress(RuntimeError):loop.call_soon_threadsafe(ended.set)
     threading.Thread(target=watch,daemon=True).start()
     await ended.wait()
 
@@ -195,12 +207,14 @@ async def serve():
     if not hub.settings.agreed("direct"):Setup(hub).all_off()
     classroom=Rooms(hub)
     outside=Outside(hub,classroom)
-    outside.app=web_app(hub,classroom=classroom,outside=outside)
+    updates=UpdateGate(hub,classroom,outside) if "--child" in sys.argv else None
+    outside.update_gate=updates
+    outside.app=web_app(hub,classroom=classroom,outside=outside,updates=updates)
     door=None
     try:
         door=Port(outside.app,PORT,"auto")
         opening=asyncio.create_task(outside.start())
-        requested=asyncio.create_task(closing())
+        requested=asyncio.create_task(closing(updates))
         done,_=await asyncio.wait([door.task,requested],return_when=asyncio.FIRST_COMPLETED)
         opening.cancel()
         await asyncio.gather(opening,return_exceptions=True)

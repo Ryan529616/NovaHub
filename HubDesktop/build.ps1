@@ -1,4 +1,4 @@
-param([switch]$Fixture,[string]$OutputDirectory=$PSScriptRoot,[switch]$Test)
+param([switch]$Fixture,[string]$OutputDirectory=$PSScriptRoot,[switch]$Test,[switch]$UpdateTest)
 $ErrorActionPreference='Stop'
 $sdk=Join-Path $env:USERPROFILE '.nuget\packages\microsoft.web.webview2\1.0.3719.77'
 $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -24,8 +24,13 @@ $winrt=@("/r:$metadata","/r:$fx\System.Runtime.WindowsRuntime.dll","/r:$fac\Syst
 $target='AgentHub.exe'
 $flags=@()
 if($Fixture){$target='DesktopFixture.exe';$flags=@('/define:FIXTURE')}
+if($UpdateTest){
+    if($Fixture -or $Test -or [IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\') -eq $PSScriptRoot){throw 'Use a separate output directory for update tests'}
+    $flags=@('/define:UPDATE_TEST')
+}
 $tlb=Join-Path $x86 'Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\x64\TlbImp.exe'
 $interop=Join-Path ([IO.Path]::GetTempPath()) ('HubLine-'+[guid]::NewGuid().ToString('N')+'.dll')
+$worker=Join-Path ([IO.Path]::GetTempPath()) ('HubUpdate-'+[guid]::NewGuid().ToString('N')+'.exe')
 try{
     & $tlb "$env:WINDIR\System32\UIAutomationCore.dll" /nologo /silent /namespace:UIA "/out:$interop"
     if($LASTEXITCODE){throw 'UI Automation import failed'}
@@ -33,13 +38,17 @@ try{
     $refs='System.Security','System.Web.Extensions','System.Windows.Forms','System.Drawing'|ForEach-Object{"/r:$_.dll"}
     $embed="/resource:$PSScriptRoot\inbox-list.js,hub-inbox.js","/resource:$PSScriptRoot\instagram-sync.js,hub-instagram.js"
     $common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/nowarn:1701')+$refs+@("/r:$core","/link:$interop")+$winrt+$embed
+    $parts+=@("$PSScriptRoot\HubRelease.cs","$PSScriptRoot\DesktopUpdates.cs")
     if($Test){
         & $compiler /target:exe @common "/out:$OutputDirectory\SocialNotificationsTest.exe" "$PSScriptRoot\SocialNotificationsTest.cs" @parts
         if($LASTEXITCODE){throw 'Test build failed'}
         return
     }
-    & $compiler /target:winexe @common "/win32icon:$icon" @flags "/out:$OutputDirectory\$target" "$PSScriptRoot\Desktop.cs" @parts
+    & $compiler /nologo /platform:x64 /optimize+ /codepage:65001 /target:exe /r:System.Web.Extensions.dll @flags "/out:$worker" "$PSScriptRoot\InstallUpdate.cs" "$PSScriptRoot\HubRelease.cs"
+    if($LASTEXITCODE){throw 'Update helper build failed'}
+    & $compiler /target:winexe @common "/resource:$worker,hub-updater.exe" "/win32icon:$icon" @flags "/out:$OutputDirectory\$target" "$PSScriptRoot\Desktop.cs" @parts
     if($LASTEXITCODE){throw 'Hub Desktop build failed'}
 }finally{
+    if(Test-Path -LiteralPath $worker){Remove-Item -LiteralPath $worker}
     if(Test-Path -LiteralPath $interop){Remove-Item -LiteralPath $interop}
 }

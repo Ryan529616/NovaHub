@@ -31,6 +31,7 @@ class Outside:
     def __init__(self, hub, rooms, open_port=Port):
         self.hub, self.rooms, self.open_port = hub, rooms, open_port
         self.app = None        # the owner's own pages, set by the service
+        self.update_gate = None
         self.listening, self.doors, self.notes = {}, {}, {}
         self.lock = asyncio.Lock()
         self.version = 0
@@ -66,6 +67,8 @@ class Outside:
             else:
                 from rooms import guest_app
                 app = local_guard(guest_app(self.rooms, ROOT), GUEST_PORT, cfg["address"])
+                if self.update_gate:
+                    app = self.update_gate.wrap(app, guest=True)
             self.listening[kind] = self.open_port(app, LOCAL[kind])
         except OSError:
             logging.warning("Port %s is taken", LOCAL[kind])

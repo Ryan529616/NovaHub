@@ -19,7 +19,7 @@ pref.addEventListener('change',()=>apply(choice.value))
 window.addEventListener('storage',e=>{if(e.key===key)load()})
 </script>
 <script setup>
-defineProps({inline:Boolean})
+defineProps({inline:Boolean,english:Boolean})
 const opened=ref(false),root=ref(null)
 const label=computed(()=>modes.find(m=>m[0]===choice.value)[1])
 function select(v){
@@ -32,8 +32,8 @@ onMounted(()=>document.addEventListener('pointerdown',closeOutside))
 onUnmounted(()=>document.removeEventListener('pointerdown',closeOutside))
 </script>
 <template>
-<div v-if="inline" class="theme-row" role="group" aria-label="外觀">
-  <button v-for="[value,title,icon] in modes" :key="value" type="button" :aria-pressed="choice===value" @click="select(value)"><component :is="icon"/>{{title}}</button>
+<div v-if="inline" class="theme-row" role="group" :aria-label="english?'Appearance':'外觀'">
+  <button v-for="[value,title,icon] in modes" :key="value" type="button" :aria-pressed="choice===value" @click="select(value)"><component :is="icon"/>{{english?{system:'System',light:'Light',dark:'Dark'}[value]:title}}</button>
 </div>
 <div v-else ref="root" class="theme" @keydown.esc.stop="opened=false">
   <button class="icon" :aria-expanded="opened" :title="'外觀：'+label" @click="opened=!opened">

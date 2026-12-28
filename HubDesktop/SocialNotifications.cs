@@ -157,6 +157,13 @@ static class ToastImage {
     }
 }
 
+// LINE can show the last line of a conversation without identifying its author.
+// This is only a transient caption on an existing receipt, never another message.
+sealed class LineCaption {
+    public string text;
+    public long at;
+    public bool dayOnly;
+}
 sealed class SocialItem {
     public string key,source,title,preview,avatar;
     public string conversation;
@@ -178,6 +185,7 @@ sealed class SocialItem {
     internal string notificationPhoto;
     internal string lineToken;
     public string lineSync,lineBody;
+    public LineCaption lineCaption;
     public int lineOrder;
     public string messengerBody;
     public long messengerOrder;
@@ -382,7 +390,7 @@ sealed partial class SocialNotifications {
             reasons=rows.Where(x=>x.ignored!=null).GroupBy(x=>x.ignored).ToDictionary(g=>g.Key,g=>g.Count()),
             active=rows.Count(x=>x.ignored==null),
             historyLoaded=history.Loaded,historyError=history.Error,unique=rows.Select(i=>i.key).Distinct().Count(),
-            lineTiming=lineTiming.Diagnostics(),lineSync=SyncStatus(),
+            lineTiming=lineTiming.Diagnostics(),lineSync=SyncStatus(),lineCaptions=rows.Count(i=>i.lineCaption!=null),
             messengerTiming=messengerTiming.Diagnostics(rows),messengerSync=MessengerStatus(),
             linePhotosSaved=lineArchive.Count,linePhotosRestored=lineArchive.Restored,linePhotosLinked,linePhotosError=lineArchive.Error,
             linePhotosMissing=rows.Count(i=>i.source=="line"&&i.ignored==null&&i.avatar==null),lineRefresh=lineRefresh.Diagnostics(),
@@ -397,7 +405,7 @@ sealed partial class SocialNotifications {
         nativeUnread.Remove(name);
         SocialLinks.Forget(name);
         if(name=="instagram"){instagram.Clear();igPrevious.Clear();igWatching=igEligible=igListRows=igIdentifiedRows=0;igAccount="unknown";}
-        if(name=="line"){LinePhotos.Clear();lineRefresh.Reset();lineTiming.Reset();lineSync.Reset();}
+        if(name=="line"){LinePhotos.Clear();lineRefresh.Reset();lineTiming.Reset();lineSync.Reset();UpdateLineCaptions(null,0);}
         if(name=="messenger"){messengerTiming.Clear();watchingMessenger=false;lastMessengerSequence=0;}
     }
     internal SocialNotifications(string folder,bool startOff=false){
@@ -658,6 +666,44 @@ sealed partial class SocialNotifications {
         return changed;
     }
     static long MessageTime(SocialItem x){return x.sourceAt>0||x.imported?x.sourceAt:x.at;}
+    static DateTime LocalDay(long at){return DateTimeOffset.FromUnixTimeMilliseconds(at).LocalDateTime.Date;}
+    bool UpdateLineCaptions(List<InboxRow> list,long now){
+        var next=new Dictionary<SocialItem,LineCaption>();
+        if(list!=null){
+            var linked=rows.Where(x=>x.source=="line"&&x.threadKey!=null).ToLookup(x=>x.threadKey);
+            foreach(var g in list.GroupBy(r=>r.id)){
+                var r=g.First();
+                if(g.Count()!=1||!r.stableListPreview||r.unread||r.IsGroup||r.group||r.business||
+                   String.IsNullOrEmpty(r.LineToken)||String.IsNullOrWhiteSpace(r.preview)||
+                   String.IsNullOrEmpty(r.title)||r.title.Length>80||PlatformLabel("line",r.title))continue;
+                var thread=linked[NotificationHistory.Key(r)];
+                if(thread.Any(i=>i.group||i.business||i.avatarKind=="lineGroup"||i.title!=r.title))continue;
+                var prior=thread.Where(i=>i.ignored==null).OrderByDescending(MessageTime).ThenByDescending(i=>i.lineOrder).ThenByDescending(i=>i.at).FirstOrDefault();
+                if(prior==null)continue;
+                string preview=Plain(r.preview,150);
+                if(preview==prior.preview||preview==prior.lineBody||NotificationRules.Reason(r.title,preview,false,false)!=null)continue;
+                var clock=new SocialItem{at=now,imported=true};
+                if(!InboxTime.Stamp("line",r,clock,now))continue;
+                long last=MessageTime(prior);
+                // A date-only stamp is a day, not a midnight message. The list
+                // wins a same-day tie only after two matching observations.
+                if(clock.dayOnly?LocalDay(clock.sourceAt)<LocalDay(last):clock.sourceAt/60000<last/60000)continue;
+                if(clock.dayOnly&&r.LiveChange&&r.FirstSeenAt>=last&&LocalDay(r.FirstSeenAt)==LocalDay(clock.sourceAt)){
+                    clock.sourceAt=r.FirstSeenAt;
+                }
+                next[prior]=new LineCaption{text=preview,at=clock.sourceAt,dayOnly=clock.dayOnly};
+            }
+        }
+        bool changed=false;
+        foreach(var row in rows.Where(x=>x.source=="line")){
+            LineCaption value;
+            next.TryGetValue(row,out value);
+            var old=row.lineCaption;
+            if(old==value||old!=null&&value!=null&&old.text==value.text&&old.at==value.at&&old.dayOnly==value.dayOnly)continue;
+            row.lineCaption=value;changed=true;
+        }
+        return changed;
+    }
     // The new list text can arrive a poll before the image. Carry the photo
     // only when replacing the exact same preview in the same conversation.
     static void KeepSnapshotPhoto(SocialItem item,SocialItem old){
@@ -825,7 +871,7 @@ sealed partial class SocialNotifications {
         bool pop=false;
         if(source=="line"){
             LinePhotos.Update(page);
-            if(page.state!="ready")icons.Remove(source);
+            if(page.state!="ready"||page.rows==null){icons.Remove(source);changed|=UpdateLineCaptions(null,0);}
             else if(page.rows.Any(r=>r.PhotoAttempted&&r.Avatar!=null))
                 changed|=UpdateLinePictures(page.rows.Where(r=>r.PhotoAttempted))>0;
         }
@@ -975,6 +1021,7 @@ sealed partial class SocialNotifications {
                 }
             }
             Trim();
+            if(source=="line")changed|=UpdateLineCaptions(page.rows,now);
             if(source=="messenger"&&messengerTiming.Observe(page.rows,rows,now))dirty=changed=true;
             if(dirty)history.Save(source,rows,seen);
             if(archivePhotos&&(dirty||updatedPhoto))SyncInboxPhotos(source);

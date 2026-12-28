@@ -1,32 +1,22 @@
 <script setup>
 import {ref,computed,watch,nextTick} from 'vue'
-import {X,Check,PanelsTopLeft,Bookmark,Pin,GitBranch,MessagesSquare,Files,Bell,Activity,LayoutTemplate,Link2,ArrowUpRight,ChevronLeft,ChevronRight,
- Settings2,AtSign,Users,Wrench,Gauge,Plug,FolderTree,ListChecks,Trash2,Volume2,VolumeX,CircleHelp,Forward,Columns2,Archive,RotateCcw,Pencil,Reply,Copy,ListTodo,Contact,Cable,Orbit,PanelTop,Smartphone,UserPlus} from 'lucide-vue-next'
+import {X,Check,Pin,GitBranch,MessagesSquare,Files,Bell,Link2,ArrowUpRight,ChevronLeft,ChevronRight,
+ Settings2,AtSign,Users,Wrench,Gauge,Plug,Trash2,CircleHelp,Forward,Columns2,Archive,RotateCcw,Pencil,Reply,Copy,ListTodo} from 'lucide-vue-next'
 import Face from './Face.vue'
-import ThemeSwitch from './ThemeSwitch.vue'
+import SettingsHome from './SettingsHome.vue'
+import {tr} from './language'
 import ChannelMode from './ChannelMode.vue'
 import RichMessage from './RichMessage.vue'
 import SharedFile from './SharedFile.vue'
-import {sizeLabel} from './files'
 import {stateText as states} from './daily'
-import {doorNote} from './outside'
-const p=defineProps({designTarget:String,community:Boolean,social:Object,view:String,room:Object,rooms:Array,source:Object,history:Array,meta:Object,tools:Object,names:Function,api:Function,
+const p=defineProps({preferences:Object,designTarget:String,community:Boolean,social:Object,view:String,room:Object,rooms:Array,source:Object,history:Array,meta:Object,tools:Object,names:Function,api:Function,
   agents:Object,status:Function,extras:Function,facts:Function,templates:Array,failed:Object,error:String,trash:Number,online:Boolean,outside:Object,removeTemplate:Function})
-const emit=defineEmits(['close','go','open','refresh','prepare','fork','template','editTemplate','settings','archive','sound'])
-const page=ref(p.view),loading=ref(false),err=ref(''),info=ref(''),marks=ref(p.source?.folder||'收藏')
+const emit=defineEmits(['close','go','open','refresh','prepare','fork','template','editTemplate','settings','archive','sound','preference'])
+const page=ref(p.view==='findRoom'?'find':p.view),loading=ref(false),err=ref(''),info=ref(''),marks=ref(p.source?.folder||'收藏')
 const titles={home:'設定與工具',inbox:'待處理',health:'Agent 狀態',saved:'收藏',files:'檔案',pinned:'釘選的訊息',actions:'更多',find:'搜尋',forward:'轉傳與分支',thread:'討論串',compare:'比較回答',edit:'編輯訊息',erase:'刪除訊息',templates:'聊天室範本',tree:'對話分支',channel:'管理頻道',removeChannel:'永久刪除頻道',notify:'通知'}
 const icons={回覆:Reply,複製文字:Copy,轉成任務:ListTodo}
 const open=(label,icon,key,more={})=>({label,icon,run:()=>visit(key),...more})
 const setup=(label,icon,key,more={})=>({label,icon,run:()=>emit('settings',key),...more})
-// What starts programs or opens doors on the computer is not in the menu of the phone.
-const home=computed(()=>[
-  ['介面',...(p.designTarget?[setup('自由排版',PanelsTopLeft,'layout',{note:p.designTarget})]:[]),setup('Agent 快捷',Orbit,'shortcuts'),...(p.community?[setup('稱呼與授權',Settings2,'profile'),setup('頁面',PanelTop,'pages')]:[])],
-  ['訊息與檔案',open('收藏',Bookmark,'saved'),open('檔案',Files,'files'),open('對話分支',GitBranch,'tree'),...(p.community?[setup('好友與私訊',Contact,'friends')]:[])],
-  ['AI 與工具',open('Agent 狀態',Activity,'health'),setup('Agent 連線',Plug,'dot'),...(p.community?[setup('模型與連接器',Cable,'providers')]:[]),setup('工具',Wrench,'center')],
-  ['聊天室管理',setup('分類與置頂',FolderTree,'organize'),open('聊天室範本',LayoutTemplate,'templates'),setup('批次刪除',ListChecks,'trash'),setup('垃圾桶',Trash2,'bin',{note:p.trash?p.trash+' 個':''})],
-  ...(p.community?[['手機與朋友',setup('手機',Smartphone,'phone',{note:doorNote(p.outside?.phone)}),setup('邀請朋友',UserPlus,'guests',{note:doorNote(p.outside?.guests)})]]:[]),
-  ['通知',{label:'提示音',icon:p.meta.sound?Volume2:VolumeX,note:p.meta.sound?'開':'關',toggle:true,run:()=>emit('sound')}]
-].map(([name,...items])=>({name,items})))
 // 聊天室選單只列這個聊天室用得到的項目。
 const local=computed(()=>{
   const r=p.room,first=r.kind==='dm'?[setup('連線設定',Plug,r.id)]:
@@ -36,7 +26,7 @@ const local=computed(()=>{
   return [first,[open('檔案',Files,'files'),open('釘選的訊息',Pin,'pinned'),open('通知',Bell,'notify',{note:r.mute===-1||r.mute>Date.now()?'已靜音':r.mute===-2?'只有 @你':''})]].map(items=>({items}))
 })
 const muted=computed(()=>p.room.mute===-1||p.room.mute===-2?p.room.mute:p.room.mute>Date.now()?null:0)
-const messages=ref([]),more=ref(false),query=ref(''),scope=ref(['files','pinned'].includes(p.view)?p.room?.id||'':''),by=ref(''),from=ref(''),until=ref(''),withFile=ref(false)
+const messages=ref([]),more=ref(false),query=ref(''),scope=ref(['files','pinned','findRoom'].includes(p.view)?p.room?.id||'':''),by=ref(''),from=ref(''),until=ref(''),withFile=ref(false)
 const title=id=>p.rooms.find(r=>r.id===id)?.name||'已移除'
 const stamp=t=>t?new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):''
 const folder=ref(''),folders=computed(()=>[...new Set(messages.value.map(m=>m.folder).filter(Boolean))])
@@ -153,21 +143,23 @@ function ask(m){
 function fork(){emit('fork',{room:p.room.id,ids:selection.value.map(m=>m.id)})}
 </script>
 <template>
-<section class="dialog work" :data-page="page" :class="{comparison:page==='compare'}" role="dialog" aria-modal="true" :aria-label="titles[page]">
+<SettingsHome v-if="page==='home'" :current="preferences.current" :filter="preferences.filter" :community="community" :social="social"
+  :meta="meta" :design-target="designTarget" :outside="outside" :names="names" :trash="trash" :error="error"
+  @close="emit('close')" @select="emit('preference','current',$event)" @filter="emit('preference','filter',$event)"
+  @view="visit" @setting="emit('settings',$event,true)" @sound="emit('sound')"/>
+<section v-else class="dialog work" :data-page="page" :class="{comparison:page==='compare'}" role="dialog" aria-modal="true" :aria-label="page==='room'?room.name:titles[page]">
  <div class="dialog-head">
-  <button class="icon" v-if="previous.length" title="返回" @click="back"><ChevronLeft/></button>
-  <h2>{{page==='room'?room.name:page==='inbox'&&social?'通知':titles[page]}}</h2>
-  <button class="icon" title="關閉" @click="emit('close')"><X/></button>
+  <button class="icon" v-if="previous.length" :title="tr('返回','Back')" @click="back"><ChevronLeft/></button>
+  <h2>{{page==='room'?room.name:page==='inbox'&&social?tr('待處理','Tasks'):titles[page]}}</h2>
+  <button class="icon" :title="tr('關閉','Close')" @click="emit('close')"><X/></button>
  </div>
  <div class="note" v-if="err||error" role="alert">{{err||error}}</div><div class="note ok" v-if="info" role="status">{{info}}</div>
  <fieldset :disabled="loading">
- <template v-if="page==='home'||page==='room'">
-  <div v-for="(group,index) in page==='home'?home:local" :key="group.items[0].label" class="menu">
+ <template v-if="page==='room'">
+  <div v-for="group in local" :key="group.items[0].label" class="menu">
    <h3 v-if="group.name">{{group.name}}</h3>
-   <div v-if="page==='home'&&!index" class="look"><span>外觀</span><ThemeSwitch inline/></div>
    <button v-for="x in group.items" :key="x.label" @click="x.run()"><component :is="x.icon"/><span>{{x.label}}</span><b v-if="x.count">{{x.count}}</b><small v-if="x.note">{{x.note}}</small><ChevronRight v-if="!x.toggle"/></button>
   </div>
-  <p v-if="page==='home'">附件已用 {{sizeLabel(meta.storage)}}，上限 2 GB。</p>
  </template>
  <template v-else-if="page==='inbox'">
   <div v-if="social" class="inbox-tabs" aria-label="通知分類">

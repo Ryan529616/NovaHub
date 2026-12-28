@@ -10,9 +10,12 @@ const props=defineProps({api:Function,first:Boolean,beat:Number})
 const emit=defineEmits(['done','changed'])
 const {view,busy,error,load,act}=useSetup(props.api)
 const name=ref(''),saved=ref(''),loaded=ref(false)
+let editingName=false
 watch(view,v=>{
   if(!v||loaded.value)return
-  loaded.value=true;name.value=saved.value=v.settings.name
+  loaded.value=true;saved.value=v.settings.name
+  // Checking installed clients can finish after the owner starts typing.
+  if(!editingName)name.value=saved.value
 })
 async function decide(kind,on){
   if(!await act({op:'settings',[on?'agree':'withdraw']:kind}))return
@@ -23,6 +26,7 @@ async function rename(){
   if(await act({op:'settings',name:name.value.trim()})){saved.value=name.value.trim();emit('changed')}
 }
 async function start(){
+  if(!view.value||busy.value)return
   if(await act({op:'settings',name:name.value.trim(),ready:true}))emit('done',readyCoders(view.value.programs))
 }
 const back=()=>load(true)
@@ -35,7 +39,7 @@ onUnmounted(()=>window.removeEventListener('focus',back))
     <button v-if="first" type="button" class="text" @click="setEnglish(!english)">{{english?'繁體中文':'English'}}</button>
     <div v-if="first" class="hello"><img src="/orbit.svg" alt=""><h1>Agent Hub</h1><p>{{tr('看完朋友的來訊，回到剛才的工作。','Catch up with friends. Come back to your work.')}}</p></div>
     <label class="name">{{tr('AI 和朋友怎麼稱呼你','Your display name')}}
-      <span><input v-model="name" maxlength="24" autocomplete="off" :placeholder="tr('選填','Optional')"><button v-if="!first" class="flat" :disabled="busy||name.trim()===saved">{{tr('儲存','Save')}}</button></span>
+      <span><input v-model="name" @input="editingName=true" maxlength="24" autocomplete="off" :placeholder="tr('選填','Optional')"><button v-if="!first" class="flat" :disabled="busy||!view||name.trim()===saved">{{tr('儲存','Save')}}</button></span>
     </label>
     <PictureChoice v-if="!first" who="me" name="你" :act="act" :busy="busy" @changed="emit('changed')"/>
     <h3>{{tr('選用功能','Optional connections')}}</h3>

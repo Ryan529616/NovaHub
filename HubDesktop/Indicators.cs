@@ -24,6 +24,7 @@ sealed class Indicators : IDisposable {
     [DllImport("user32.dll")] static extern bool FlashWindowEx(ref Flash state);
     readonly Form window;
     readonly NotifyIcon tray;
+    internal ContextMenuStrip Menu {get{return tray.ContextMenuStrip;}}
     ITaskbarList3 taskbar;
     Icon number;
     int unread=-1;

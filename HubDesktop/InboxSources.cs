@@ -31,6 +31,7 @@ sealed class InboxRow {
     public long sequence {get;set;}
     internal long receivedAt;
     internal bool observedRead;
+    internal bool stableListPreview;
     internal long FirstSeenAt,PreviousStableAt;
     internal bool LiveChange;
     internal bool ScreenClock;
@@ -256,6 +257,7 @@ sealed class InboxChanges {
                 else{pending[id]=signature;continue;}
             }
             bool read=!r.unread&&known&&!before.unread;
+            r.stableListPreview=read&&stable&&presentLast.Contains(id);
             if(read&&!before.confirmedRead&&stableRead!=null)stableRead(r);
             // Reading the inbox on another device never creates a new alert.
             // A stable attributed preview can seed the recent list even if

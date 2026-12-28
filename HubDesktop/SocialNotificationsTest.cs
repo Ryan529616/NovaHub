@@ -483,6 +483,35 @@ static class SocialNotificationsTest {
         Check(Notices(new SocialNotifications(folder)).Single(x=>x.source=="line").preview==second.preview);
         Console.WriteLine("PASS silent read snapshots, confirmed direction, age, ordering, duplicate, retention, filters and restart");
     }
+    static void CheckLineCaption(string folder){
+        var feed=new SocialNotifications(folder);
+        var changes=new InboxChanges();
+        var day=DateTime.Today.AddDays(-1);
+        var stamp=day.ToString("yyyy年M月d日");
+        var r=LineInbox.Parse("Sam, 1, confirmed, "+stamp);
+        r.LineToken="qa-only";
+        var page=new InboxPage{state="ready",rows=new List<InboxRow>{r}};
+        Action sync=()=>feed.Accept("line",page,changes,p=>Check(!p));
+        sync();sync();
+        var old=Notices(feed).Single();
+        var unread=feed.Unread;
+        r.unread=false;r.count=0;r.preview="latest";
+        sync();Check(Notices(feed).Single().lineCaption==null);
+        sync();var item=Notices(feed).Single();
+        Check(item.lineCaption!=null&&item.lineCaption.text=="latest"&&item.lineCaption.dayOnly);
+        Check(item.preview==old.preview&&item.key==old.key&&feed.Unread==unread);
+        Check(Notices(new SocialNotifications(folder)).Single().lineCaption==null);
+        page.rows.Add(r);sync();Check(Notices(feed).Single().lineCaption==null);
+        page.rows.RemoveAt(1);r.timestamp=day.AddDays(-2).ToString("yyyy年M月d日");
+        sync();sync();Check(Notices(feed).Single().lineCaption==null);
+        r.timestamp=stamp;sync();sync();Check(Notices(feed).Single().lineCaption!=null);
+        r.timestamp="今天";r.preview="new day";
+        sync();Check(Notices(feed).Single().lineCaption==null);
+        sync();Check(Notices(feed).Single().lineCaption.text=="new day"&&feed.Unread==unread);
+        feed.Accept("line",InboxPage.Failed("closed"),changes,p=>Check(!p));
+        Check(Notices(feed).Single().lineCaption==null);
+        Console.WriteLine("PASS LINE same-day list caption is transient, silent and separate from incoming history");
+    }
     static void CheckClocks(string folder){
         long observed=new DateTimeOffset(new DateTime(2026,1,2,17,45,0,DateTimeKind.Local)).ToUnixTimeMilliseconds();
         Func<string,SocialItem> parse=text=>{
@@ -1209,12 +1238,47 @@ static class SocialNotificationsTest {
         status.preview="2 則新訊息";status.source="line";Check(SocialNotifications.InstagramSummary(status)==0);
         Console.WriteLine("PASS Instagram count-only list states, independent push bodies and unchanged unread");
     }
+    static void CheckUpdateFeed(){
+        string version="0.10.0",filename="Agent-Hub-"+version+"-setup.exe";
+        string root=HubRelease.Repo+"/releases/download/v"+version+"/";
+        string digest=new string('a',64);
+        var sums=Encoding.ASCII.GetBytes(digest+"  "+filename+"\n");
+        var file=new HubRelease.Asset{name=filename,size=140,state="uploaded",browser_download_url=root+filename,digest="sha256:"+digest};
+        var manifest=new HubRelease.Asset{name="SHA256SUMS.txt",state="uploaded",size=sums.Length,browser_download_url=root+"SHA256SUMS.txt",
+            digest="sha256:"+HubRelease.Hash(new MemoryStream(sums))};
+        var doc=new HubRelease.Entry{tag_name="v"+version,html_url=HubRelease.Repo+"/releases/tag/v"+version,published_at="2026-01-15T00:00:00Z",assets=new[]{file,manifest},draft=false,prerelease=false};
+        Func<string,HubRelease> read=v=>HubRelease.Read(new JavaScriptSerializer().Serialize(doc),v);
+        Action reject=()=>{
+            try{read("0.2.0");}catch(InvalidDataException){return;}catch(InvalidOperationException){return;}
+            Check(false);
+        };
+        var newer=read("0.9.9");
+        Check(newer.Number==version&&read(version)==null&&read("1.0.0")==null);
+        newer.ValidateManifest(new MemoryStream(sums));
+        var wrong=(byte[])sums.Clone();wrong[0]=(byte)'f';
+        bool denied=false;
+        try{newer.ValidateManifest(new MemoryStream(wrong));}catch(InvalidDataException){denied=true;}
+        Check(denied);
+        doc.draft=true;reject();doc.draft=false;
+        doc.prerelease=true;reject();doc.prerelease=false;
+        doc.assets=new[]{file,file,manifest};reject();doc.assets=new[]{file,manifest};
+        doc.tag_name="v2.0.0-rc1";reject();doc.tag_name="v"+version;
+        file.browser_download_url="https://example.org/"+filename;reject();file.browser_download_url=root+filename;
+        file.size=0;reject();file.size=140;
+        file.digest=null;reject();
+        Check(HubRelease.DownloadHost(new Uri("https://release-assets.githubusercontent.com/download")));
+        foreach(var bad in new[]{"https://objects.githubusercontent.com.bad.invalid/x","http://release-assets.githubusercontent.com/a","https://x@objects.githubusercontent.com/a","https://127.0.0.1/a"})
+            Check(!HubRelease.DownloadHost(new Uri(bad)));
+        Console.WriteLine("PASS stable release version order, strict assets, hash manifest and redirect hosts");
+    }
     public static void Main(string[] args){
         var temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"HubSocial-"+Guid.NewGuid().ToString("N")));
         try{
+            CheckUpdateFeed();
             CheckInboxChoices(Path.Combine(temp.FullName,"inbox-choices"));
             CheckSocialDisplay(Path.Combine(temp.FullName,"timeline"));
             CheckAlreadyRead(Path.Combine(temp.FullName,"alreadyread"));
+            CheckLineCaption(Path.Combine(temp.FullName,"line-caption"));
             CheckClocks(Path.Combine(temp.FullName,"clocks"));
             CheckTiming(Path.Combine(temp.FullName,"timing"));
             CheckLineSync(Path.Combine(temp.FullName,"sync"));
@@ -1499,7 +1563,7 @@ static class SocialNotificationsTest {
             }
             Console.WriteLine("PASS native IDs, origin checks, timestamp, dedup, read, privacy, source settings, revocation");
         }finally{
-            foreach(string name in new[]{"links","timeline","alreadyread","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
+            foreach(string name in new[]{"links","timeline","alreadyread","line-caption","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
                 var timeline=Path.Combine(temp.FullName,name);
                 if(Directory.Exists(timeline)){
                     foreach(var source in SocialNotifications.Sources)new NotificationHistory(timeline).Clear(source);

@@ -9,6 +9,7 @@ WebView2 SDK named in the build.ps1 files, LineReader\\LineReader.exe (LineReade
 """
 import argparse
 import compileall
+import hashlib
 import importlib.metadata
 import json
 import os
@@ -118,6 +119,15 @@ def licences():
     # The Python packages carry theirs in their own .dist-info folders.
 
 
+def write_checksums(installer):
+    # The desktop checks both GitHub asset digests and this exact filename.
+    with installer.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    sums = installer.with_name("SHA256SUMS.txt")
+    sums.write_text(f"{digest}  {installer.name}\n", encoding="ascii", newline="\n")
+    return sums
+
+
 def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("--packages", type=Path)
@@ -148,6 +158,7 @@ def main():
     subprocess.run([str(iscc), "/Qp", f"/DVersion={version}", f"/DSource={APP}", f"/DOut={OUT}",
                     str(ROOT/"installer/setup.iss")], check=True)
     made = OUT/f"Agent-Hub-{version}-setup.exe"
+    print("checksums", write_checksums(made))
     print("installer", made.stat().st_size//2**20, "MB", made)
 
 

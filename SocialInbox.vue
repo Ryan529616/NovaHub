@@ -1,11 +1,11 @@
 <script setup>
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
-import {english,tr,setEnglish} from './language'
+import {english,tr} from './language'
 import SocialAssist from './SocialAssist.vue'
 import {dueReminders,socialGroups,localDateInput,brief} from './socialWorkspace'
-import {Pin,PinOff,BellOff,BellRing,AlarmClock,Ellipsis,Sparkles,CornerUpLeft,ShieldCheck,Languages} from 'lucide-vue-next'
+import {Pin,PinOff,BellOff,BellRing,AlarmClock,Ellipsis,Sparkles,CornerUpLeft,ShieldCheck} from 'lucide-vue-next'
 import {CheckCheck,ChevronDown,ChevronLeft,ChevronRight,Instagram,MessageCircle,AtSign,MessagesSquare,Settings2,X,EyeOff,Undo2,Eye,Check,Search,ArrowUpRight,ListChecks,Inbox} from 'lucide-vue-next'
-import {inboxId} from './socialDisplay'
+import {inboxId,conversationRows} from './socialDisplay'
 import SocialAvatar from './SocialAvatar.vue'
 import SocialText from './SocialText.vue'
 import {notices,enNotices} from './setup'
@@ -24,7 +24,9 @@ const ignored=computed(()=>(packet.value?.items||[]).filter(x=>x.ignored))
 const now=ref(new Date())
 const ordered=computed(()=>socialTimeline(rows.value,now.value))
 const thread=ref('')
-const recent=computed(()=>recentSenders(ordered.value,now.value))
+const listRows=computed(()=>conversationRows(ordered.value))
+const recent=computed(()=>recentSenders(listRows.value,now.value))
+const listCaption=computed(()=>listRows.value.find(x=>inboxId(x.item)===thread.value)?.item.listCaption)
 const reasons=computed(()=>english.value?{manual:'Ignored',official:'Official',merchant:'Business',promotion:'Promotion'}:{manual:'手動忽略',official:'官方帳號',merchant:'商家',promotion:'宣傳通知'})
 const actionTitle=item=>english.value?(item.ignored?'Keep':item.explicitKeep?'Restore automatic filtering':'Ignore'):(item.ignored?'保留':item.explicitKeep?'恢復自動判斷':'忽略')+
   (item.forThread?'這個對話':'這一則通知')
@@ -46,7 +48,7 @@ const current=computed(()=>rows.value.filter(x=>inboxId(x)===thread.value))
 const threadRows=computed(()=>socialTimeline(current.value,now.value))
 const threadHead=computed(()=>threadRows.value[0]?.item)
 const unreadCount=computed(()=>selectedRows.value.filter(x=>x.unread).length)
-const groups=computed(()=>socialGroups(ignoredView.value?socialTimeline(ignored.value,now.value):ordered.value,{
+const groups=computed(()=>socialGroups(ignoredView.value?socialTimeline(ignored.value,now.value):tab.value==='unread'?ordered.value:listRows.value,{
   source:selected.value,tab:tab.value,query:query.value,now:now.value
 }))
 const laterCount=computed(()=>new Set(selectedRows.value.filter(i=>i.remindAt>0).map(inboxId)).size)
@@ -114,8 +116,8 @@ const readLabel=computed(()=>selected.value?tr('將 '+apps[selected.value].name+
 const localizedStamp=value=>english.value?value.replace('昨天','Yesterday').replace('今天','Today').replace('時間不詳','Unknown').replace('匯入','Imported').replace('約 ','~'):value
 const stamp=ts=>new Date(ts).toLocaleString(english.value?'en-GB':'zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const localHeading=row=>english.value?(row.day?new Date(row.day).toLocaleDateString('en-GB',{weekday:'short',month:'short',day:'numeric'}):'No date'):row.heading
-const summary=item=>item.lineBody||item.messengerBody||item.igBody||brief(item,english.value)||tr('未提供內文','No preview')
-const hintFor=item=>english.value?(item.estimated?'Approximate · ':'')+(item.sourceAt||item.at?stamp(item.sourceAt||item.at):'Unknown'):socialTimeHint(item)
+const summary=item=>item.listCaption?.text||item.lineBody||item.messengerBody||item.igBody||brief(item,english.value)||tr('未提供內文','No preview')
+const hintFor=item=>item.listCaption?tr('LINE 最新列表預覽，未確認發話者','LINE list preview, sender unconfirmed'):english.value?(item.estimated?'Approximate · ':'')+(item.sourceAt||item.at?stamp(item.sourceAt||item.at):'Unknown'):socialTimeHint(item)
 watch([selected,tab,query],()=>{if(scrollList.value)scrollList.value.scrollTop=0;reportImages()})
 watch(query,()=>{if(assist.value==='list')endAssist()})
 watch(()=>!proposed.value?null:assistItems.value.map(i=>[i.key,i.title,summary(i)]), (items,before)=>{
@@ -327,7 +329,11 @@ function escape(){
 function showSettings(){
   endAssist();clearPeek();settings.value=true;opened.value='';extra.value=remindCard.value=editIdentity.value=false
 }
-defineExpose({open,escape,search,problem:text=>{transferError.value=text}})
+function updateIdle(){
+  return !assist.value&&!proposed.value&&!remindCard.value&&!editIdentity.value&&
+    !deciding.value&&!peek.value?.pending&&!packet.value?.signing
+}
+defineExpose({open,escape,search,updateIdle,openSources:()=>{open();showSettings()},problem:text=>{transferError.value=text}})
 function markThread(){
   const item=threadHead.value
   if(!item)return
@@ -396,14 +402,14 @@ onUnmounted(()=>{
       <p v-if="!recent.length" class="recent-empty">{{tr('尚無個人來訊','No direct messages yet')}}</p>
       <div v-for="r in recent" :key="r.id" class="social-person">
       <button class="social-chat" :class="{unread:r.unread}"
-        :aria-label="apps[r.item.source].name+'，'+r.item.title+(r.item.igPending?'，待確認':'')+'，'+r.unread+' 則未讀'"
-        :title="label(r.item)+' · '+r.stamp+(linePreviewNote(r.item)?'\n'+linePreviewNote(r.item):'')+(instagramCount(r.item)?'\nHub 累計 '+r.unread+' 筆未讀通知':'')+(brief(r.item,english)?'\n'+brief(r.item,english):'')+(r.unreadItem?'\n另有未讀 · '+(notificationText(r.unreadItem)||'通知'):'')" @click="open(r.item.source,r.id)">
+        :aria-label="apps[r.item.source].name+'，'+r.item.title+(r.item.igPending?tr('，待確認',', Unverified'):'')+'，'+r.unread+tr(' 則未讀，',' unread, ')+summary(r.item)"
+        :title="[label(r.item)+' · '+localizedStamp(r.stamp),r.item.listCaption?hintFor(r.item):linePreviewNote(r.item),summary(r.item),r.unreadItem?tr('另有未讀 · ','Older unread · ')+notificationText(r.unreadItem):''].filter(Boolean).join('\n')" @click="open(r.item.source,r.id)">
         <SocialAvatar :item="r.item" :app="apps[r.item.source]" @settled="reportImages"/>
         <span class="social-lines">
           <span><strong class="crop"><SocialText :text="r.item.title"/></strong><time :title="hintFor(r.item)">{{localizedStamp(r.stamp)}}</time></span>
-          <span><small class="crop"><span v-if="r.item.igPending" class="ig-pending">待確認 · </span><SocialText :text="brief(r.item,english)||apps[r.item.source].name"/></small><b v-if="r.unread&&!r.unreadItem" :title="'Hub 累計 '+r.unread+' 筆未讀通知'">{{r.unread>99?'99+':r.unread}}</b></span>
-          <span v-if="r.item.nativeCount>1&&linePreviewNote(r.item)" class="line-batch">{{tr(linePreviewNote(r.item),'LINE preview · '+r.item.nativeCount+' unread on receipt')}}</span>
-          <span v-if="r.unreadItem" class="older-unread" :title="socialTimeHint(r.unreadItem)">
+          <span><small class="crop"><span v-if="r.item.igPending" class="ig-pending">{{tr('待確認 · ','Unverified · ')}}</span><SocialText :text="summary(r.item)"/></small><b v-if="r.unread&&(!r.unreadItem||r.item.listCaption)" :class="{earlier:!!r.item.listCaption}" :title="tr('Hub 累計 '+r.unread+' 筆未讀通知',r.unread+' unread in Hub')">{{r.item.listCaption?tr('先前 ','Older '):''}}{{r.unread>99?'99+':r.unread}}</b></span>
+          <span v-if="!r.item.listCaption&&r.item.nativeCount>1&&linePreviewNote(r.item)" class="line-batch">{{tr(linePreviewNote(r.item),'LINE preview · '+r.item.nativeCount+' unread on receipt')}}</span>
+          <span v-if="r.unreadItem&&!r.item.listCaption" class="older-unread" :title="socialTimeHint(r.unreadItem)">
             <small class="crop">{{tr('未讀 · ','Unread · ')}}<SocialText :text="notificationText(r.unreadItem)||apps[r.item.source].name"/></small><b>{{r.unread>99?'99+':r.unread}}</b>
           </span>
         </span>
@@ -433,7 +439,6 @@ onUnmounted(()=>{
         <div class="desk-head">
           <button class="icon" :aria-label="tr('返回','Back')" @click="agreed?settings=false:emit('close')"><ChevronLeft/></button>
           <h2>{{agreed?tr('通知來源','Sources'):tr('社群收件匣','Social inbox')}}</h2>
-          <button class="language-switch" @click="setEnglish(!english)">{{english?'繁中':'EN'}}</button>
         </div>
         <div v-if="!agreed" class="social-consent">
           <h3>{{tr('把四個平台的來訊放在一起','Read four inboxes in one place')}}</h3>
@@ -517,7 +522,7 @@ onUnmounted(()=>{
                     <time :title="hintFor(g.item)">{{tab==='later'?stamp(g.item.remindAt):localizedStamp(g.stamp)}}</time></span>
                   <span class="conversation-snippet">
                     <span class="crop"><span v-if="ignoredView" class="reason">{{reasons[g.item.ignored]}} · </span><span v-if="g.item.igPending">{{tr('待確認','Unverified')}} · </span><SocialText :text="summary(g.item)"/></span>
-                    <b v-if="g.unread" :class="{earlier:!g.item.unread}" :title="g.unread+' 則 Hub 未讀'">{{g.item.unread?'':tr('先前 ','Older ')}}{{g.unread>99?'99+':g.unread}}</b>
+                    <b v-if="g.unread" :class="{earlier:!g.item.unread||!!g.item.listCaption}" :title="tr(g.unread+' 則 Hub 未讀',g.unread+' unread in Hub')">{{g.item.unread&&!g.item.listCaption?'':tr('先前 ','Older ')}}{{g.unread>99?'99+':g.unread}}</b>
                   </span>
                 </span>
               </button>
@@ -585,6 +590,7 @@ onUnmounted(()=>{
               <label><input type="checkbox" v-model="asGroup">{{tr('群組，不列入最近來訊','Group, hide from recent senders')}}</label>
             </form>
           <div class="social-list" :key="thread">
+            <div v-if="listCaption" class="current-line"><small>{{tr('LINE 最新列表預覽 · 發話者未確認','Latest LINE preview · Sender unconfirmed')}}</small><SocialText :text="listCaption.text"/></div>
             <div v-if="lineKey" class="line-peek">
               <div class="peek-head">
                 <strong>{{autoLine?.enabled?tr('LINE 私訊 · 自動同步','LINE · Auto sync'):tr('LINE 近期來訊','Recent LINE messages')}}</strong>
@@ -661,7 +667,9 @@ onUnmounted(()=>{
 .desk-head h2{font-size:19px;font-weight:680;flex:1;letter-spacing:.01em}
 .desk-head .icon,.reader-heading .icon,.inbox-message .icon,.due-toast .icon{flex:none;width:31px;height:31px;display:inline-grid;place-items:center;color:var(--muted);background:none}
 .desk-head .icon:hover,.reader-heading .icon:hover,.inbox-message .icon:hover,.due-toast .icon:hover{background:var(--hover);color:var(--ink)}
-.desk-head .assist-list,.language-switch,.thread-tools .on{color:var(--blue)}
+.desk-head .assist-list,.thread-tools .on{color:var(--blue)}
+.current-line{display:grid;gap:4px;border-left:3px solid var(--desk-ink);padding:8px 13px;margin:5px 0 14px;background:var(--input);border-radius:0 11px 11px 0;overflow-wrap:anywhere}
+.current-line small{font-size:12px;color:var(--muted)}
 .reader-heading{padding:17px var(--space) 10px;gap:13px;outline:none}
 .reader-heading h2{font-size:17px}
 .reader-column{background:var(--shade)}
@@ -847,6 +855,7 @@ onUnmounted(()=>{
 .social-peek{position:absolute;right:6px;bottom:5px;display:grid;place-items:center;width:26px;height:24px;padding:0;border-radius:7px;background:var(--paper);color:var(--muted);box-shadow:0 0 0 1px var(--line);opacity:0;pointer-events:none}
 .social-peek svg{width:15px;height:15px}
 .social-person:hover .social-peek,.social-peek:focus-visible{opacity:1;pointer-events:auto}
+.social-person:is(:hover,:focus-within) .social-lines>span:nth-child(2){padding-right:27px}
 .social-peek:hover{color:var(--ink)}
 .social-lines{flex:1;min-width:0;display:grid;gap:2px;grid-template-columns:minmax(0,1fr)}
 .social-lines>span{display:flex;align-items:center;gap:6px}
@@ -864,6 +873,7 @@ onUnmounted(()=>{
 .peek-entry{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;margin-top:9px;border-top:1px solid var(--line);padding:9px 0 1px}
 .peek-entry time{font-variant-numeric:tabular-nums;margin-bottom:3px}
 .social-lines b{min-width:18px;padding:0 5px;border-radius:9px;background:var(--action);color:#fff;font:600 11px/18px "Segoe UI",sans-serif;text-align:center}
+.social-lines b.earlier{flex:none;color:var(--blue);background:var(--halo);white-space:nowrap}
 .source-note{padding:8px 18px 0;font-size:12px;color:var(--muted)}
 .ig-pending,.ig-manage{color:var(--blue)}
 .ig-recheck{display:flex;align-items:center;gap:10px;text-align:left}

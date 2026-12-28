@@ -38,9 +38,9 @@ import AgentConnection from './AgentConnection.vue'
 import Welcome from './Welcome.vue'
 import AgentSessions from './AgentSessions.vue'
 import SocialInbox from './SocialInbox.vue'
-import {english,tr,setEnglish} from './language'
+import {english,tr} from './language'
 import {eligibleDraftTargets,privatePrompt} from './socialWorkspace'
-import {Inbox,Languages} from 'lucide-vue-next'
+import {Inbox,ChevronLeft} from 'lucide-vue-next'
 import ThemeSwitch from './ThemeSwitch.vue'
 import {useFiles} from './files'
 import WorkspacePanel from './WorkspacePanel.vue'
@@ -420,14 +420,64 @@ const hint=computed(()=>{
 const fileNotice=computed(()=>blocked.value?'':isDM.value?room.value.name+' 只會收到文字摘錄':joined.value.length&&mode.value!=='blind'?'朋友可以下載原檔':'')
 const allMessages=computed(()=>[...history.value,...items.value])
 const formatTime=ts=>new Date(ts).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false})
-const dateName=ts=>new Date(ts).toLocaleDateString("zh-TW",{month:"long",day:"numeric",weekday:"short"})
+function dateName(ts){
+  const day=new Date(ts),now=new Date(),yesterday=new Date()
+  if(day.toDateString()===now.toDateString())return tr('今天','Today')
+  yesterday.setDate(now.getDate()-1)
+  if(day.toDateString()===yesterday.toDateString())return tr('昨天','Yesterday')
+  return day.toLocaleDateString(english.value?'en-US':'zh-TW',{month:'short',day:'numeric',weekday:'short',...(day.getFullYear()!==now.getFullYear()?{year:'numeric'}:{})})
+}
 const flow=computed(()=>arrange(allMessages.value))
 const marks=computed(()=>allMessages.value.map(m=>receipts(m.status,{dm:isDM.value,names,channel:isChannel.value})))
 const onlyMe=m=>m.author==='me'&&isGroup.value&&!m.shared&&!Object.keys(m.status).length&&!!(people.value.length||joined.value.length)
 const showFoot=(m,i)=>flow.value[i].last||marks.value[i].length||m.edited||m.pinned||m.folder||onlyMe(m)||acts(m).length
 const picked=ref('')
 // 觸控時沒有滑鼠停留，點一下訊息就顯示動作。
-function tap(m,e){if(!e.target.closest('button,a,summary,input'))picked.value=picked.value===m.id?'':m.id}
+let swipe=null,skipTapUntil=0
+function tap(m,e){
+  if(performance.now()<skipTapUntil||!window.getSelection()?.isCollapsed||e.target.closest('button,a,summary,input,pre,code'))return
+  picked.value=picked.value===m.id?'':m.id
+}
+function messageMenu(m,e){
+  if(m.body===null||demo.value||!window.getSelection()?.isCollapsed||e.target.closest('a,button,input,pre,code,img,video,audio'))return
+  e.preventDefault()
+  picked.value=''
+  actionSource(m)
+}
+function clearSwipe(){
+  if(!swipe)return
+  swipe.el.style.removeProperty('--swipe-offset')
+  swipe.el.classList.remove('sliding','armed')
+  swipe=null
+}
+function beginSwipe(m,e){
+  clearSwipe()
+  if(e.touches.length!==1||isChannel.value||room.value.archived||demo.value||sending.value||
+     m.body===null||m.deleted||!window.getSelection()?.isCollapsed||
+     e.target.closest('a,button,input,pre,code,table,.rh-figure,.rh-display,img'))return
+  const t=e.touches[0]
+  swipe={el:e.currentTarget,room:current.value,id:m.id,dir:m.author==='me'?-1:1,x:t.clientX,y:t.clientY,dist:0}
+}
+function moveSwipe(e){
+  if(!swipe)return
+  if(e.touches.length!==1)return clearSwipe()
+  const t=e.touches[0],x=(t.clientX-swipe.x)*swipe.dir,y=Math.abs(t.clientY-swipe.y)
+  if(y>Math.max(12,x*.65)||x< -8)return clearSwipe()
+  if(x<8&&!swipe.dist)return
+  swipe.dist=Math.min(68,Math.max(0,x))
+  swipe.el.style.setProperty('--swipe-offset',swipe.dist*swipe.dir+'px')
+  swipe.el.classList.add('sliding')
+  swipe.el.classList.toggle('armed',swipe.dist>=52)
+}
+function endSwipe(m){
+  const active=swipe
+  if(!active)return
+  clearSwipe()
+  if(active.dist>=12)skipTapUntil=performance.now()+400
+  if(active.id===m.id&&active.room===current.value&&active.dist>=52&&!sending.value&&
+     !room.value.archived&&!isChannel.value&&!m.deleted&&window.getSelection()?.isCollapsed)replying(m)
+}
+watch(current,()=>{clearSwipe();picked.value=''})
 const {replyMessage:quote,resetReply,dispatch}=useReplyEdit({resetKey:current})
 const targets=computed(()=>isDM.value?people.value:recipients(draft.value,available.value).map(m=>m.id))
 const requests=ref({})
@@ -444,11 +494,18 @@ const canSend=computed(()=>!sending.value && !blocked.value && status.value==='r
    (mode.value!=='blind'||targets.value.length>=2))
 const drafted=new Map()
 const panel=ref(''),source=ref(null),panelRun=ref(0)
+const preferences=ref({current:'general',filter:''}),settingsBack=ref(false)
+function preference(field,value){preferences.value[field]=value}
+function returnSettings(){settingsBack.value=false;openPanel('home',null,true)}
 const meta=ref({health:{},inbox:[],outbox:[],storage:0})
 const templates=ref([]),sound=ref(false)
 try{sound.value=localStorage.getItem('hub.sound')==='yes'}catch{}
 const todo=computed(()=>meta.value.inbox.length+Object.keys(failed.value).length)
-function openPanel(v='home',m=null){panelRun.value++;source.value=m;panel.value=v;dialog('workspace')}
+function openPanel(v='home',m=null,resume=false){
+  settingsBack.value=false
+  if(v==='home'&&!resume)preferences.value={current:'general',filter:''}
+  panelRun.value++;source.value=m;panel.value=v;dialog('workspace')
+}
 // Templates live in the Hub, so every device of the owner sees the same ones.
 function startFrom(t){
   const f=form.value,prior=templates.value.find(x=>x.id===f.from)?.name||''
@@ -499,7 +556,9 @@ async function prepare(data){
   draft.value=data.body;mode.value=data.mode;files.value=[];add(data.files)
   toast('已放進輸入框，確認後再送出');focus()
 }
-function setting(key){
+function setting(key,fromSettings=false){
+ settingsBack.value=fromSettings&&['dot','profile','phone','guests','pages','center','organize'].includes(key)
+ if(key==='sources'){close();return socialView.value?.openSources()}
  if(key==='social'){close();return notifications()}
  if(key==='friends'||key==='providers'){close();return nextTick(()=>showCommunity(key))}
  if(key==='layout'||key==='shortcuts'){
@@ -586,6 +645,8 @@ async function api(path,data){
   return json
 }
 function bottom(){
+  awayFromEnd.value=false
+  followTail=true
   if(article.value)article.value.scrollTop=article.value.scrollHeight
   unreadBelow.value=false
   see()
@@ -605,6 +666,7 @@ function see(){
 // Resizing the desk can reflow hundreds of lines. Follow the last message only
 // when the reader was already there, never when browsing an earlier passage.
 let followTail=true
+const awayFromEnd=ref(false)
 watch(article,(el,prev,cleanup)=>{
   if(!el)return
   followTail=true
@@ -616,6 +678,8 @@ watch(article,(el,prev,cleanup)=>{
 })
 function scrolled(){
   followTail=nearEnd()
+  const el=article.value
+  awayFromEnd.value=!!el&&el.scrollHeight-el.scrollTop-el.clientHeight>Math.max(140,el.clientHeight*.45)
   if(followTail){unreadBelow.value=false;see()}
 }
 async function refresh(force=false){
@@ -666,7 +730,7 @@ async function earlier(){
     el.scrollTop+=el.scrollHeight-old
   }catch(e){report(e.message)}finally{loadingOld.value=false}
 }
-function close(){modal.value='';menu.value=false;error.value=''}
+function close(){settingsBack.value=false;modal.value='';menu.value=false;error.value=''}
 function leave(){
   if(!opening&&current.value&&initialized){
     drafted.set(current.value,{draft:draft.value,mode:mode.value,files:files.value})
@@ -774,6 +838,7 @@ function toggle(a){
   focus()
 }
 function replying(m){
+  picked.value=''
   if(m.author!=='me'&&mode.value==='blind')setMode('group')
   dispatch({action:{id:'reply'},message:m})
   if(!isDM.value && people.value.includes(m.author)&&!targets.value.length)toggle(m.author)
@@ -932,7 +997,13 @@ function keys(e){
     if(e.key==='Escape'){e.preventDefault();removal.value?.back()}
     return
   }
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPanel('find')}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+    e.preventDefault()
+    const pref=document.querySelector('.settings-shell .lookup input')
+    if(pref)pref.focus()
+    else openPanel('find')
+  }
+  if(e.key==='Escape'&&settingsBack.value){returnSettings();return}
   if(e.key==='Escape'){if(modal.value||menu.value)close();else resetReply()}
 }
 const unreadCount=computed(()=>meta.value.inbox.filter(i=>i.kind!=='issue').length+rooms.value.reduce((n,r)=>n+(r.archived||r.kind==='demo'?0:r.notifyUnread??r.unread??0),0))
@@ -940,6 +1011,29 @@ const unreadCount=computed(()=>meta.value.inbox.filter(i=>i.kind!=='issue').leng
 // combine them for the in-window navigation, never send them back twice.
 const navUnread=computed(()=>unreadCount.value+(socialCounts.value?.total||0))
 const menuLabel=computed(()=>'開啟選單'+(navUnread.value?'，'+navUnread.value+' 則未讀':''))
+// The native updater asks for one boolean. Unknown or unsaved state postpones the restart.
+function updateIdle(){
+  if(!initialized||opening||!settings.value.ready||status.value!=='ready'||modal.value||editing.value||
+     menu.value||pageOpen.value||communityOpen.value||busy.value||quote.value||
+     (socialOpen.value&&socialView.value?.updateIdle?.()!==true)||
+     privateDrafts.value.size||files.value.length||draft.value||pendingByRoom.size||
+     Object.values(busyRooms.value).some(Boolean)||document.querySelector('.voice,[role="dialog"],.veil'))return false
+  for(const [id,saved] of drafted)if(id!==current.value&&(saved.draft||saved.files?.length))return false
+  try{
+    for(const key of Object.keys(localStorage)){
+      if(key.startsWith('hub.draft.')&&JSON.parse(localStorage.getItem(key))?.draft)return false
+    }
+  }catch{return false}
+  return true
+}
+// Animate the existing surface on restore. Keep the document, selection,
+// scroll position and drafts mounted, even across fast hide/show sequences.
+let entrance
+function revealHub(){
+  entrance?.cancel()
+  if(document.hidden||!frame.value?.animate||!matchMedia('(prefers-reduced-motion: no-preference)').matches)return
+  entrance=frame.value.animate([{opacity:.76},{opacity:1}],{duration:155,easing:'cubic-bezier(.23,1,.32,1)'})
+}
 // The desktop host only accepts a count and connection state. Never forward chat contents.
 watch([unreadCount,status],([count,state])=>{
   window.chrome?.webview?.postMessage?.('hub-v1:'+state+':'+count)
@@ -952,6 +1046,7 @@ watch(unreadCount,n=>{
   if(icon)icon.href=n?'/unread.svg':'/orbit.svg'
 },{immediate:true})
 onMounted(async()=>{
+  if(isLocal&&window.chrome?.webview)window.agentHubUpdateIdle=updateIdle
   syncOnShow()
   window.addEventListener('focus',syncOnShow)
   document.addEventListener('visibilitychange',syncOnShow)
@@ -964,6 +1059,9 @@ onMounted(async()=>{
   if(rooms.value.some(r=>r.id===id&&r.kind!=='demo'&&(!r.archived||mid)))await go(id,mid)
   else await go(fallback(rooms.value))
   if(page)showPage(page)
+  if(!frame.value)return
+  revealHub()
+  document.addEventListener('visibilitychange',revealHub)
   window.addEventListener('hashchange',deepLink)
   stream=new EventSource('/events')
   stream.onmessage=()=>{beat.value++;refresh()}
@@ -971,6 +1069,9 @@ onMounted(async()=>{
   stream.onopen=()=>{status.value="ready";error.value=''}
 })
 onUnmounted(()=>{
+  entrance?.cancel()
+  document.removeEventListener('visibilitychange',revealHub)
+  if(window.agentHubUpdateIdle===updateIdle)delete window.agentHubUpdateIdle
   window.removeEventListener('focus',syncOnShow)
   document.removeEventListener('visibilitychange',syncOnShow)
   window.removeEventListener('hashchange',deepLink)
@@ -992,7 +1093,6 @@ onUnmounted(()=>{
     <i></i>
     <AgentShortcuts ref="agentRail" :entries="quickAgents" :current="covered?'':current" @choose="chooseAgent" @feedback="toast"/>
     <div></div>
-    <button :title="english?'切換為繁體中文':'Switch to English'" :aria-label="english?'切換為繁體中文':'Switch to English'" @click="setEnglish(!english)"><Languages/></button>
     <button class="rail-settings" :title="tr('設定與工具','Settings and tools')+(trouble?' · '+trouble:'')" :aria-label="tr('開啟設定與工具','Settings and tools')" @click="openPanel()"><Settings2/><span v-if="trouble" class="rail-dot"></span></button>
   </div>
   <div v-show="socialOpen" id="owner-social"></div>
@@ -1010,7 +1110,6 @@ onUnmounted(()=>{
     </div>
     <div class="shortcuts narrow-only">
       <button v-if="socialCounts" @click="notifications()"><Inbox/>{{tr('收件匣','Inbox')}}<b v-if="socialCounts.total">{{socialCounts.total}}</b></button>
-      <button @click="setEnglish(!english)"><Languages/>{{english?'繁中':'EN'}}</button>
       <button @click="openPanel('inbox')"><Bell/>{{tr('待處理','Tasks')}}<b v-if="todo">{{todo}}</b></button>
       <button @click="openPanel('saved')"><Bookmark/>{{tr('收藏','Saved')}}</button>
       <button v-if="isLocal" @click="showCommunity('')"><Users/>{{tr('社群','Community')}}</button>
@@ -1088,6 +1187,7 @@ onUnmounted(()=>{
       <button v-if="room.branch" class="icon" :title="'回到分支來源「'+(rooms.find(r=>r.id===room.branch.origin)?.name||'')+'」'" @click="go(room.branch.origin,room.branch.anchor)"><GitBranch/></button>
       <button v-if="guestOrigin&&isGroup&&!room.archived" class="icon invite" :title="tr('成員與邀請','Members and invitations')" @click="dialog('visitors')"><UserPlus/></button>
       <button v-if="allowDetails" class="icon info-trigger" :title="detailsOpen?tr('隱藏對話資訊','Hide chat details'):tr('顯示對話資訊','Show chat details')" :aria-expanded="detailsOpen" @click="detailsOpen=!detailsOpen"><PanelRight/></button>
+      <button v-if="!demo" class="icon chat-search" :title="tr('搜尋這段對話','Search this chat')" @click="openPanel('findRoom')"><Search/></button>
       <button v-if="!demo" class="icon" :title="tr('聊天室選單','Room menu')" @click="openPanel('room')"><Ellipsis/></button>
     </header>
     <div v-if="notice" class="notice"><span>{{notice.text}}</span><button v-for="[label,run] in notice.acts" :key="label" :disabled="busy" @click="run">{{label}}</button></div>
@@ -1115,14 +1215,16 @@ onUnmounted(()=>{
           </section>
           <div v-else class="msg" :data-ack="m.canRead?m.id:null" :id="'m'+m.id" :class="{mine:m.author==='me',first:flow[i].first,last:flow[i].last,spot:jump===m.id,picked:picked===m.id}">
             <Face v-if="m.author!=='me'&&flow[i].first" :who="m.author"/>
-            <div class="content" @click="tap(m,$event)">
+            <div class="content" @click="tap(m,$event)" @contextmenu="messageMenu(m,$event)">
               <div v-if="(m.author!=='me'&&!isDM||m.mode==='blind')&&flow[i].first||m.incoming" class="meta">
                 <span v-if="m.author!=='me'&&!isDM">{{names(m.author)}}</span>
                 <small v-if="people.includes(m.author)&&!isDM" class="ai-tag">AI</small>
                 <time v-if="!m.estimatedTime&&m.author!=='me'&&!isDM&&flow[i].first">{{formatTime(m.ts)}}</time>
                 <span v-if="m.mode==='blind'" class="seal"><LockKeyhole/>{{tr('獨立回答','Independent answers')}}</span><span v-if="m.incoming" class="seal">{{tr('主動訊息','Incoming')}}</span>
               </div>
-              <div class="bubble" v-if="m.body!=='〔附件〕'||!m.files?.length||m.quote">
+              <div class="bubble" v-if="m.body!=='〔附件〕'||!m.files?.length||m.quote"
+                @touchstart.passive="beginSwipe(m,$event)" @touchmove.passive="moveSwipe" @touchend="endSwipe(m)" @touchcancel="clearSwipe">
+                <Reply class="swipe-cue" aria-hidden="true"/>
                 <button v-if="flow[i].quote" class="quote" @click="locate(m.parent)"><b>{{names(m.quote.author)}}</b>{{m.quote.body}}</button>
                 <RichMessage v-if="m.body!==null" :body="m.body"/>
                 <div v-else class="locked"><LockKeyhole/>已收到，尚未揭曉</div>
@@ -1190,7 +1292,7 @@ onUnmounted(()=>{
         {{waiting.length>1?waiting.length+' 個工具申請等你確認':names(waiting[0].agent)+' 想使用「'+toolTitles[waiting[0].cap]+'」，等你確認'}}<ChevronRight/>
       </button>
       <RoomActivity v-if="isGroup" :typing="activity.typing" :processing="activity.processing"/>
-      <button v-if="unreadBelow" class="newmsg" @click="bottom"><ChevronDown/>{{tr('新訊息','New messages')}}</button>
+      <button v-if="unreadBelow||awayFromEnd" class="jump-latest" :class="{fresh:unreadBelow}" :aria-label="tr('回到最新訊息','Jump to latest')" :title="tr('回到最新訊息','Jump to latest')" @click="bottom"><ChevronDown/><span v-if="unreadBelow">{{tr('新訊息','New messages')}}</span></button>
       <div v-if="error && !modal" class="warn" role="alert">{{error}}<button :title="tr('關閉','Close')" @click="error=''"><X/></button></div>
       <div v-if="resumeHint&&!files.length&&!isChannel" class="hint">上次的附件沒有傳完，選回相同檔案再送出就會接續。</div>
       <UploadProgress v-if="upload&&upload.room===current&&(sending||files.length)" :state="upload" :controls="controls" @retry="send" @dismiss="upload=null;error=''"/>
@@ -1203,12 +1305,12 @@ onUnmounted(()=>{
       <div v-if="privateDrafts.has(current)" class="social-draft-note">{{tr('社群草稿 · 只保留在記憶體，送出後會交給所選 AI 並寫入對話。','Social draft · Memory only. Sending shares it with the selected AI and stores it in this chat.')}} <button :disabled="sending" @click="discardSocialDraft">{{tr('丟棄','Discard')}}</button></div>
       <MessageBox v-if="isChannel" ref="composer" v-model="draft" :context="current" text-only :label="tr('貼文','Post')"
         :members="['free','mention'].includes(room.participation)?available:[]" :placeholder="channelMode.placeholder" :busy="sending" :disabled="!canSend" @send="send"/>
-      <MessageBox v-else :key="privateDrafts.has(current)?'private-'+current:'regular'" :text-only="privateDrafts.has(current)" :voice="isGroup" @voice="file=>add([file])" ref="composer" v-model="draft" :mode="mode" :context="current" :members="available" :busy="sending" :disabled="!canSend" :label="tr('訊息','Message')"
+      <MessageBox v-else chat-tools :tools-active="!!Object.keys(requests).length" :key="privateDrafts.has(current)?'private-'+current:'regular'" :text-only="privateDrafts.has(current)" :voice="isGroup" @voice="file=>add([file])" ref="composer" v-model="draft" :mode="mode" :context="current" :members="available" :busy="sending" :disabled="!canSend" :label="tr('訊息','Message')"
         :placeholder="isDM?tr('傳訊息給 ','Message ')+room.name:mode==='blind'?tr('@ 至少兩位','Mention at least two agents'):tr('輸入訊息','Message')"
         :files="files" :notice="fileNotice"
         @paste="paste" @pick="pick" @drop="drop" @remove="remove" @send="send" @mode="setMode">
-        <div v-if="quote" class="quoted"><Reply/><span class="crop"><b>{{names(quote.author)}}</b>{{quote.body}}</span><button class="icon" :title="tr('取消引用','Remove quote')" @click="resetReply"><X/></button></div>
-        <template #tools><TurnTools v-if="isGroup&&people.length&&!privateDrafts.has(current)" compact :key="current" v-model="requests" :busy="sending" :targets="targets"
+        <div v-if="quote" class="quoted"><Reply/><button class="quote-target" :title="tr('查看原訊息','View original')" @click="locate(quote.id)"><b>{{tr('回覆 ','Replying to ')}}{{names(quote.author)}}</b><span class="crop">{{quote.body}}</span></button><button class="icon" :title="tr('取消引用','Remove quote')" @click="resetReply"><X/></button></div>
+        <template #tools="{expanded}"><TurnTools v-if="isGroup&&people.length&&!privateDrafts.has(current)" compact :expanded="expanded" :key="current" v-model="requests" :busy="sending" :targets="targets"
           :members="capabilityMembers" :tools="toolTitles" :capabilities="capabilities" @mention="a=>toggle(a.id)"/></template>
       </MessageBox>
       <div v-if="hint" class="hint">{{hint}}</div>
@@ -1241,6 +1343,7 @@ onUnmounted(()=>{
   </div>
   <div v-else-if="modal==='workspace'" class="veil" :class="{conceal:panel==='compare'}" @click.self="close">
     <WorkspacePanel :key="panelRun" :view="panel" :room="room" :rooms="rooms" :source="source" :history="allMessages" :templates="templates"
+      :preferences="preferences" @preference="preference"
       :design-target="communityOpen?(communityDirectory?.canDesign?'社群空間':''):tr('聊天','Chats')"
       :meta="{...meta,sound}" :community="isLocal" :social="socialCounts" :agents="agents" :tools="toolTitles" :names="names" :status="agentState" :api="api" :error="error" :failed="failed" :trash="trash.length" :online="!!guestOrigin" :outside="outside" :extras="extras" :facts="facts"
       @close="close" @go="panelGo" @settings="setting" @sound="toggleSound" @refresh="refresh(true)" @template="template" @edit-template="editTemplate" :remove-template="removeTemplate"
@@ -1248,7 +1351,7 @@ onUnmounted(()=>{
   </div>
   <div v-else-if="modal" class="veil" @click.self="close">
     <section class="dialog" :class="{wide:['room','permissions','capabilities','pages'].includes(modal)}" role="dialog" aria-modal="true" :aria-label="heading">
-      <div class="dialog-head"><h2>{{heading}}</h2><button :title="tr('關閉','Close')" class="icon" @click="close"><X/></button></div>
+      <div class="dialog-head"><button v-if="settingsBack" class="icon back-settings" :aria-label="tr('返回設定','Back to settings')" @click="returnSettings"><ChevronLeft/></button><h2>{{heading}}</h2><button :title="tr('關閉','Close')" class="icon" @click="close"><X/></button></div>
       <form v-if="modal==='newChannel'" @submit.prevent="createChannel">
         <label>名稱<input ref="nameBox" v-model="form.name" required maxlength="36" placeholder="讀書清單"></label>
         <label>用途（選填）<input v-model="form.description" maxlength="120" placeholder="適合放哪些內容"></label>

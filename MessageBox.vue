@@ -1,7 +1,7 @@
 <script setup>
 import {english,tr} from './language'
 import {ref,computed,watch,nextTick,onMounted,onUnmounted} from 'vue'
-import {Paperclip,SendHorizontal,Smile,AtSign,Check,Users,GraduationCap,MessagesSquare,Split,LoaderCircle} from 'lucide-vue-next'
+import {Paperclip,SendHorizontal,Smile,AtSign,Check,Users,GraduationCap,MessagesSquare,Split,LoaderCircle,Plus,X} from 'lucide-vue-next'
 import {accept} from './files'
 import VoiceInput from './VoiceInput.vue'
 import FileTray from './FileTray.vue'
@@ -10,7 +10,7 @@ import {mentions} from './mentions'
 const props=defineProps({
   label:{type:String,default:'訊息'}, limit:{type:Number,default:8000},
   placeholder:String,files:Array,notice:String,busy:Boolean,disabled:Boolean,textOnly:Boolean,voice:Boolean,
-  members:{type:Array,default:()=>[]},mode:String,context:String
+  members:{type:Array,default:()=>[]},mode:String,context:String,chatTools:Boolean,toolsActive:Boolean
 })
 const draft=defineModel({type:String,required:true})
 const emit=defineEmits(['send','pick','paste','drop','remove','mode','voice'])
@@ -89,14 +89,25 @@ onMounted(()=>{resize();document.addEventListener('pointerdown',outside);window.
 onUnmounted(()=>{document.removeEventListener('pointerdown',outside);window.removeEventListener('resize',resize)})
 </script>
 <template>
-<div ref="box" class="write-box" @paste="!textOnly&&emit('paste',$event)" @dragover.prevent @drop.prevent="!textOnly&&emit('drop',$event)" @keydown.esc="panel=''">
+<div ref="box" class="write-box" @paste="!textOnly&&emit('paste',$event)" @dragover.prevent @drop.prevent="!textOnly&&emit('drop',$event)" @keydown.esc="panel&&($event.stopPropagation(),panel='')">
   <slot/>
   <FileTray v-if="!textOnly" :items="files" @remove="emit('remove',$event)" :notice="notice"/>
+  <div v-if="chatTools&&!textOnly" v-show="panel==='tools'||toolsActive||mode==='blind'" class="composer-extras">
+    <button type="button" :disabled="busy" @click="panel='';picker.click()"><Paperclip/>{{tr('附件','Attach')}}</button>
+    <slot name="tools" :expanded="panel==='tools'"/>
+    <button v-if="mode&&members.length>1" type="button" :class="{selected:mode==='blind'}" :aria-expanded="panel==='mode'" @click="toggle('mode')">
+      <Split v-if="mode==='blind'"/><MessagesSquare v-else/>{{mode==='blind'?tr('獨立回答','Independent'):tr('回答方式','Reply mode')}}
+    </button>
+  </div>
   <div class="write-row">
     <input v-if="!textOnly" hidden type="file" ref="picker" multiple :accept="accept" @change="emit('pick',$event)">
-    <button v-if="!textOnly" class="tool" :disabled="busy" :title="tr('加入附件或貼上圖片','Attach files or paste images')" @click="picker.click()"><Paperclip/></button>
-    <VoiceInput v-if="!textOnly" :audio="voice" :busy="busy" :room="context" @file="f=>emit('voice',f)" @text="t=>insert(t)"/>
-    <slot name="tools"/>
+    <button v-if="chatTools&&!textOnly" type="button" class="tool extras-toggle" :disabled="busy" :aria-expanded="toolsActive||mode==='blind'?null:panel==='tools'"
+        :title="toolsActive||mode==='blind'?tr('加入附件','Attach files'):tr('附件與更多操作','Attachments and options')" @click="toolsActive||mode==='blind'?picker.click():toggle('tools')">
+      <Paperclip v-if="toolsActive||mode==='blind'"/><X v-else-if="panel==='tools'"/><Plus v-else/>
+    </button>
+    <button v-else-if="!textOnly" class="tool" :disabled="busy" :title="tr('加入附件或貼上圖片','Attach files or paste images')" @click="picker.click()"><Paperclip/></button>
+    <VoiceInput v-if="!textOnly&&!chatTools" :audio="voice" :busy="busy" :room="context" @file="f=>emit('voice',f)" @text="t=>insert(t)"/>
+    <slot v-if="!chatTools" name="tools"/>
     <div class="field" :class="{separate:mode==='blind'}">
       <textarea rows="1" ref="input" v-model="draft" :placeholder="placeholder" :aria-label="label" :maxlength="limit"
         @keydown="keys" @input="changed" @compositionend="changed" @click="panel=''" @keyup.left="panel=''" @keyup.right="panel=''"/>
@@ -104,7 +115,8 @@ onUnmounted(()=>{document.removeEventListener('pointerdown',outside);window.remo
         :aria-expanded="panel==='mentions'" @mousedown.prevent @click="toggle('mentions')"><AtSign/></button>
       <button class="tool" :title="tr('表情符號','Emoji')" :aria-expanded="panel==='emoji'" @mousedown.prevent @click="toggle('emoji')"><Smile/></button>
     </div>
-    <button v-if="mode&&members.length>1" class="tool" :title="tr('選擇回答方式','Reply mode')" :aria-expanded="panel==='mode'"
+    <VoiceInput v-if="!textOnly&&chatTools" :audio="voice" :busy="busy" :room="context" @file="f=>emit('voice',f)" @text="t=>insert(t)"/>
+    <button v-if="!chatTools&&mode&&members.length>1" class="tool" :title="tr('選擇回答方式','Reply mode')" :aria-expanded="panel==='mode'"
             :class="{selected:mode==='blind'}" @click="toggle('mode')"><Split v-if="mode==='blind'"/><MessagesSquare v-else/></button>
     <button class="submit" :disabled="disabled||busy" :title="english?'Send':'送出'+label" @click="submit"><LoaderCircle v-if="busy" class="spinner"/><SendHorizontal v-else/></button>
   </div>
@@ -128,6 +140,12 @@ onUnmounted(()=>{document.removeEventListener('pointerdown',outside);window.remo
 </template>
 <style scoped>
 .write-box{width:100%;max-width:var(--max);margin:auto;position:relative;min-width:0}
+.composer-extras{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:0 0 8px 3px}
+.composer-extras>button,.composer-extras :deep(.turn-tools.compact .opener){display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:7px 11px;font-weight:550;background:var(--input);border-radius:14px;height:35px;width:auto;margin:0;color:var(--ink)}
+.composer-extras>button:hover,.composer-extras>button.selected,.composer-extras :deep(.opener.picked){background:var(--desk-tint);color:var(--desk-ink)}
+.composer-extras svg,.composer-extras :deep(.opener svg){width:17px;height:17px}
+.composer-extras :deep(.turn-tools.compact){margin:0}
+@media(max-width:440px){.composer-extras>button,.composer-extras :deep(.turn-tools.compact .opener){padding-inline:8px;gap:4px;font-size:12px}}
 .write-row,.field{display:flex;align-items:flex-end;gap:6px;min-width:0}
 .field{border-radius:22px;flex:1;background:var(--input);border:1px solid var(--line);padding:3px 6px 3px 15px;gap:0}
 .field:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px var(--halo)}

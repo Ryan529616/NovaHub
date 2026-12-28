@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 // Profiles are private to the installation unless the owner opts in for that site.
@@ -107,6 +108,25 @@ sealed class Consent {
 // The Hub's own service. It is a child of this window's program and ends with it: closing its input is the signal.
 sealed class Service : IDisposable {
     Process child;
+    volatile TaskCompletionSource<string> answer;
+    bool handoff;
+    internal int Pid {get{return Running?child.Id:0;}}
+    internal async Task<bool> Reserve(string ticket){
+        if(!Running||answer!=null)return false;
+        var process=child;
+        var result=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        answer=result;
+        try{
+            process.StandardInput.WriteLine("reserve:"+ticket);
+            if(await Task.WhenAny(result.Task,Task.Delay(3500))!=result.Task)return false;
+            return process==child&&Running&&result.Task.Result=="reserved:"+ticket;
+        }finally{answer=null;}
+    }
+    internal void Release(string ticket){
+        try{if(Running)child.StandardInput.WriteLine("cancel:"+ticket);}
+        catch(IOException){}catch(InvalidOperationException){}
+    }
+    internal void HandOff(){handoff=true;}
     readonly List<DateTime> starts=new List<DateTime>();
     internal string Problem;
     static string Python(){
@@ -149,7 +169,7 @@ sealed class Service : IDisposable {
         starts.Add(now);
         var info=new ProcessStartInfo(python,"-B \""+server+"\" --child"){
             WorkingDirectory=AppHome.App,UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,
-            RedirectStandardInput=true
+            RedirectStandardInput=true,RedirectStandardOutput=true
         };
         info.EnvironmentVariables["AGENT_HUB_HOME"]=AppHome.Root;
         info.EnvironmentVariables["AGENT_HUB_PORT"]=AppHome.Port.ToString();
@@ -161,6 +181,12 @@ sealed class Service : IDisposable {
             Directory.CreateDirectory(AppHome.Root);
             if(child!=null)child.Dispose();
             child=Process.Start(info);
+            child.OutputDataReceived+=(sender,e)=>{
+                var pending=answer;
+                if(sender==child&&pending!=null&&e.Data!=null&&
+                    (e.Data.StartsWith("reserved:")||e.Data.StartsWith("busy:")))pending.TrySetResult(e.Data);
+            };
+            child.BeginOutputReadLine();
             Problem=null;
         }catch(System.ComponentModel.Win32Exception){Problem="服務無法啟動，請重新安裝 Agent Hub。";}
          catch(IOException){Problem="無法寫入 "+AppHome.Root;}catch(UnauthorizedAccessException){Problem="無法寫入 "+AppHome.Root;}
@@ -172,7 +198,7 @@ sealed class Service : IDisposable {
         try{
             if(!child.HasExited){
                 child.StandardInput.Close();
-                if(!child.WaitForExit(9000))child.Kill();
+                if(!child.WaitForExit(9000)&&!handoff)child.Kill();
             }
         }catch(InvalidOperationException){}catch(IOException){}catch(System.ComponentModel.Win32Exception){}
         child.Dispose();child=null;

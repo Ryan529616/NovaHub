@@ -2,7 +2,35 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
-import {inboxGroups,inboxId} from './socialDisplay.js'
+import {inboxGroups,inboxId,conversationRows,inboxText} from './socialDisplay.js'
+test('LINE list-only text can replace a same-day caption without changing the receipt or unread history',()=>{
+  const now=new Date(2026,11,28,12),day=+new Date(2026,11,27)
+  const original={source:'line',conversation:'a',direct:true,title:'Sam',preview:'older',key:'a',unread:true,at:day+6000000,
+    lineCaption:{text:'latest',at:day,dayOnly:true}}
+  const timeline=socialTimeline([original],now),rows=conversationRows(timeline)
+  assert.equal(recentSenders(rows,now)[0].item.listCaption.text,'latest')
+  assert.equal(recentSenders(rows,now)[0].unreadItem.preview,'older')
+  assert.equal(inboxGroups(rows,{query:'latest',now}).length,1)
+  assert.equal(inboxText(rows[0].item),'older')
+  assert.equal(timeline[0].item.listCaption,undefined)
+  for(const fields of [{source:'messenger'},{direct:false},{conversation:''},{lineCaption:{text:'stale',at:day-86400000,dayOnly:true}}])
+    assert.equal(conversationRows(socialTimeline([{...original,...fields}],now))[0].item.listCaption,undefined)
+  const next={...original,lineCaption:null,key:'b',at:+now,preview:'now'}
+  assert.equal(recentSenders(conversationRows(socialTimeline([original,next],now)),now)[0].item.preview,'now')
+})
+test('LINE list dates and clocks reorder conversations without fabricating a time or downgrading a newer message',()=>{
+  const now=new Date(2026,11,28,12),today=+new Date(2026,11,28)
+  const last={source:'line',conversation:'a',direct:true,title:'Sam',preview:'receipt',key:'a',at:today-60000}
+  const other={...last,conversation:'b',key:'b',at:today+3600000}
+  const list=(at,dayOnly,base=last)=>recentSenders(conversationRows(socialTimeline([other,{...base,lineCaption:{text:'new',at,dayOnly}}],now)),now)
+  const dateOnly=list(today,true)
+  assert.deepEqual(dateOnly.map(r=>r.stamp),['01:00','今天'])
+  assert.equal(dateOnly[1].item.listCaption.text,'new')
+  const timed=list(today+7200000,false)
+  assert.equal(timed[0].item.key,'a')
+  assert.equal(timed[0].stamp,'02:00')
+  assert.equal(list(today+600000,false,{...last,at:today+7200000})[0].item.listCaption,undefined)
+})
 test('inbox keeps identical names, sources and unbound alerts separate while counting all older unread receipts',()=>{
   const now=new Date(2026,11,28,11),at=+now
   const row=(key,source,conversation,unread,preview)=>({key,source,conversation,title:'Sam',unread,preview,at:at-key*60000})

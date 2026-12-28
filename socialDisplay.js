@@ -50,7 +50,7 @@ export function inboxGroups(ordered,{unreadOnly=false,query='',now=new Date()}={
     if(item.unread&&!item.ignored)group.unread++
     groups.set(id,group)
     if(matches.has(id)||unreadOnly&&!item.unread)continue
-    if(term&&![item.title,inboxText(item)].some(v=>v?.toLocaleLowerCase().includes(term)))continue
+    if(term&&![item.title,inboxText(item),item.listCaption?.text].some(v=>v?.toLocaleLowerCase().includes(term)))continue
     const date=new Date(day)
     const stamp=!day?'時間不詳':today===day?(time?clock:'今天'):
       (item.estimated?'約 ':'')+(day===+yesterday?'昨天':
@@ -130,6 +130,25 @@ export function socialTimeHint(item){
   return lines.join('\n')
 }
 
+// Overlay native chat-list text only on the latest receipt of an exact LINE
+// thread. Keep the receipt itself intact for history, marks and AI selection.
+export function conversationRows(ordered){
+  const seen=new Set()
+  const rows=ordered.map(row=>{
+    const item=row.item,id=conversationId(item)
+    if(!id||item.source!=='line'||seen.has(id))return row
+    seen.add(id)
+    const caption=item.lineCaption
+    if(!item.direct||item.ignored||!caption?.text||!Number.isSafeInteger(caption.at)||caption.at<=0)return row
+    const day=dayStart(new Date(caption.at))
+    if(!Number.isFinite(day)||day<row.day||(!caption.dayOnly&&Math.floor(caption.at/60000)<Math.floor(row.time/60000)))return row
+    const known=!caption.dayOnly
+    const sortAt=Math.max(caption.at,row.time)
+    return {...row,day,sortAt,time:known?caption.at:0,clock:known?clock.format(new Date(caption.at)):'僅日期',
+      item:{...item,estimated:false,listCaption:caption}}
+  })
+  return rows.sort((a,b)=>b.day-a.day||(b.sortAt??b.time)-(a.sortAt??a.time))
+}
 // Input is the entire, already sorted inbox. Count older unread notifications
 // even after reaching the display limit, without grouping by name or picture.
 export function recentSenders(ordered,now=new Date()){
@@ -150,7 +169,7 @@ export function recentSenders(ordered,now=new Date()){
       current.unread++
       // The newest notification and the newest *unread* can be different
       // records. Never put the unread marker on a read preview.
-      if(!current.item.unread&&!current.unreadItem&&row.olderUpdate?.latest!==current.item.key)current.unreadItem=item
+      if((!current.item.unread||current.item.listCaption)&&!current.unreadItem&&row.olderUpdate?.latest!==current.item.key)current.unreadItem=item
     }
   }
   return [...found.values()]
