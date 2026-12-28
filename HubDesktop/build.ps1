@@ -19,6 +19,13 @@ if($LASTEXITCODE){throw 'Icon creation failed'}
 $x86=[Environment]::GetFolderPath('ProgramFilesX86')
 $fac=Join-Path $x86 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2\Facades'
 $metadata=Join-Path $x86 'Windows Kits\10\UnionMetadata\10.0.22621.0\Windows.winmd'
+if(!(Test-Path -LiteralPath $metadata)){
+    $metadata=Join-Path $x86 'Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd'
+}
+if(!(Test-Path -LiteralPath $metadata)){throw 'Windows SDK 10.0.22621 or 10.0.26100 is required'}
+if(!(Test-Path -LiteralPath "$fac\System.Runtime.dll")){
+    $fac=Join-Path $x86 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\Facades'
+}
 $winrt=@("/r:$metadata","/r:$fx\System.Runtime.WindowsRuntime.dll","/r:$fac\System.Runtime.dll",
          "/r:$fac\System.Runtime.InteropServices.WindowsRuntime.dll","/r:$fac\System.Threading.Tasks.dll","/r:$fac\System.Collections.dll")
 $target='AgentHub.exe'
