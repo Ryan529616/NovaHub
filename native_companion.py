@@ -209,7 +209,7 @@ class Companion(WebViewPipe):
         with self.db:
             if set(data)=={"enabled"} and type(data["enabled"]) is bool:
                 if self.next():raise ValueError("請先處理正在進行的原生直送")
-                if data["enabled"] and not self.exe.is_file():raise ValueError("找不到背景程式，請重新安裝 Agent Hub")
+                if data["enabled"] and not self.exe.is_file():raise ValueError("找不到背景程式，請重新安裝 NovaHub")
                 self.db.execute("""INSERT INTO native_config(agent,enabled) VALUES(?,?)
                     ON CONFLICT(agent) DO UPDATE SET enabled=excluded.enabled""",(self.agent,data["enabled"]))
                 self.enabled=data["enabled"]

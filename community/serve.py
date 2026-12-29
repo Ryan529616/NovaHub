@@ -1,4 +1,4 @@
-"""Run Agent Hub Community on loopback. Uses Python 3.11+ and compiled Vue assets."""
+"""Run NovaHub Community on loopback. Uses Python 3.11+ and compiled Vue assets."""
 import argparse
 import base64
 import re
@@ -406,7 +406,7 @@ def run():
             with server.store.tx() as db:
                 check(db.execute('SELECT 1 FROM users WHERE space IS NULL').fetchone(),'claimed')
         url=f'http://127.0.0.1:{server.server_port}/'
-        print('Agent Hub Community',url,flush=True)
+        print('NovaHub Community',url,flush=True)
         if args.open:
             with server.store.tx() as db:
                 code=server.store.owner(db)['token']

@@ -10,9 +10,9 @@ static class BuildIcon {
         using(var bitmap=new Bitmap(n,n))
         using(var g=Graphics.FromImage(bitmap))
         using(var border=new GraphicsPath())
-        using(var purple=new SolidBrush(Color.FromArgb(82,74,227)))
-        using(var mint=new SolidBrush(Color.FromArgb(184,247,227)))
-        using(var pen=new Pen(Color.White,2.3f))
+        using(var purple=new LinearGradientBrush(new Point(0,0),new Point(40,40),Color.FromArgb(93,86,232),Color.FromArgb(48,38,121)))
+        using(var mint=new SolidBrush(Color.FromArgb(123,255,215)))
+        using(var pen=new Pen(Color.White,4.2f))
         using(var rim=new Pen(purple,1.4f))
         using(var png=new MemoryStream()){
             g.SmoothingMode=SmoothingMode.AntiAlias;
@@ -20,11 +20,17 @@ static class BuildIcon {
             border.AddArc(0,0,26,26,180,90);border.AddArc(14,0,26,26,270,90);
             border.AddArc(14,14,26,26,0,90);border.AddArc(0,14,26,26,90,90);
             border.CloseFigure();g.FillPath(purple,border);
-            foreach(int angle in new[]{-39,39}){
-                var state=g.Save();g.TranslateTransform(20,20);g.RotateTransform(angle);
-                g.DrawEllipse(pen,-14,-6.6f,28,13.2f);g.Restore(state);
+            pen.StartCap=pen.EndCap=LineCap.Round;
+            pen.LineJoin=LineJoin.Round;
+            using(var nmark=new GraphicsPath()){
+                nmark.AddLine(10.5f,29,10.5f,13.5f);
+                nmark.AddBezier(10.5f,13.5f,10.5f,9.8f,11.8f,9.3f,14.5f,12);
+                nmark.AddLine(14.5f,12,25.5f,28);
+                nmark.AddBezier(25.5f,28,28.2f,30.7f,29.5f,30.2f,29.5f,26.5f);
+                nmark.AddLine(29.5f,26.5f,29.5f,11);
+                g.DrawPath(pen,nmark);
             }
-            g.FillEllipse(mint,25.5f,7.5f,7,7);g.DrawEllipse(rim,25.5f,7.5f,7,7);
+            g.FillEllipse(mint,25.3f,6.8f,8.4f,8.4f);g.DrawEllipse(rim,25.3f,6.8f,8.4f,8.4f);
             bitmap.Save(png,ImageFormat.Png);return png.ToArray();
         }
     }

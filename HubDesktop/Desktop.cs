@@ -20,7 +20,7 @@ sealed class StartupNotice : Label {
     [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action,uint param,out int value,uint flags);
     readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=16};
     readonly Stopwatch elapsed=new Stopwatch();
-    const string Loading="正在連接 Agent Hub…";
+    const string Loading="正在連接 NovaHub…";
     public StartupNotice(){
         Dock=DockStyle.Fill;Text=Loading;TextAlign=ContentAlignment.MiddleCenter;
         DoubleBuffered=true;
@@ -48,7 +48,7 @@ sealed class StartupNotice : Label {
             e.Graphics.DrawIcon(window.Icon,new Rectangle((Width-size)/2,center-size-6,size,size));
         var align=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix;
         using(var heading=new Font("Segoe UI",16,FontStyle.Bold)){
-            TextRenderer.DrawText(e.Graphics,"Agent Hub",heading,new Rectangle(0,center,Width,(int)(38*dpi)),ForeColor,align);
+            TextRenderer.DrawText(e.Graphics,"NovaHub",heading,new Rectangle(0,center,Width,(int)(38*dpi)),ForeColor,align);
         }
         int half=(int)(46*dpi*(1-rest));
         if(half>0)using(var brush=new SolidBrush(SystemInformation.HighContrast?ForeColor:Color.FromArgb(115,103,230)))
@@ -57,7 +57,7 @@ sealed class StartupNotice : Label {
     protected override void Dispose(bool disposing){if(disposing)tick.Dispose();base.Dispose(disposing);}
 }
 
-sealed class Desktop : Form {
+sealed partial class Desktop : Form {
 #if FIXTURE
     const string NameKey=@"Local\AgentHubTestDesktop";
     static readonly string Home="http://127.0.0.1:48764/";
@@ -118,6 +118,50 @@ sealed class Desktop : Form {
 #endif
     InboxSources inboxSources;
     Form signIn;
+    PersonalWeb personal;
+    int personalCheck;
+    bool personalEnglish;
+    void PersonalState(string reason=null){
+        if(web==null||closing||!loaded||!Local(web.Source))return;
+        try{
+            web.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new{
+                type="hub-personal-v1",reason,
+                unread=personal==null?null:personal.Unread,
+                custom=personal==null?null:personal.ExtraSites,
+                active=personal==null||personal.Collapsed?null:personal.Current,
+                opened=personal==null?new string[0]:personal.Opened,
+                sites=personal==null?new string[0]:personal.Installed
+            }));
+        }catch(COMException){}catch(InvalidOperationException){}
+    }
+    async void PersonalCommand(string key,bool english){
+        if(closing||!loaded||web==null||!Local(web.Source))return;
+        personalEnglish=english;
+        bool refresh=key=="list";
+        if(!refresh&&(!PersonalWeb.ValidKey(key)||!Visible||!indicators.Foreground))return;
+        int ticket=++personalCheck;
+        var ownerView=web;
+        try{
+            var catalog=await PersonalWeb.GetCatalog(Home);
+            if(closing||ticket!=personalCheck||!loaded||web!=ownerView||!Local(web.Source))return;
+            if(personal==null)personal=new PersonalWeb(this,PersonalLayout,s=>PersonalCommand(s,personal.English));
+            personal.English=english;
+            personal.changed=PersonalLayout;
+            personal.selected=PersonalSelection;
+            personal.ApplyCatalog(catalog);
+            if(refresh){PersonalState();Record();return;}
+            if(!Visible||!indicators.Foreground||signIn!=null){PersonalState("busy");return;}
+            if(!catalog.sites.Contains(key)){PersonalState("disabled");return;}
+            personal.SelectSite(key);
+        }catch(Exception){if(!closing&&ticket==personalCheck)PersonalState("unavailable");}
+    }
+    void PersonalLayout(){LayoutView();PersonalState();}
+    void PersonalSelection(string site,string ticket,string selection){
+        if(!loaded||closing||!Visible||!Local(web.Source))return;
+        web.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new{
+            type="hub-excerpt-v1",site,ticket,selection
+        }));
+    }
     bool agreed;
     readonly System.Windows.Forms.Timer socialTimer=new System.Windows.Forms.Timer{Interval=3000};
     int hubCount,socialDisplayed=-1;
@@ -128,13 +172,16 @@ sealed class Desktop : Form {
     int activations;
     Desktop(EventWaitHandle show,EventWaitHandle stop){
         open=show;quit=stop;
-        Text="Agent Hub";Icon=Icon.ExtractAssociatedIcon(AppPath);
+        Text="NovaHub";Icon=Icon.ExtractAssociatedIcon(AppPath);
         AutoScaleMode=AutoScaleMode.Dpi;
         StartPosition=FormStartPosition.CenterScreen;
         Rectangle area=Screen.PrimaryScreen.WorkingArea;
         MinimumSize=new Size(420,480);
         ClientSize=new Size(Math.Min(1200,area.Width*9/10),Math.Min(820,area.Height*9/10));
         Controls.Add(notice);
+        curtain.Visible=false;
+        curtain.Click+=delegate{if(privacy)Shield();};
+        Controls.Add(curtain);
         var handle=Handle;
         bool dark=false;
         try{dark=Object.Equals(Microsoft.Win32.Registry.GetValue(
@@ -181,7 +228,7 @@ sealed class Desktop : Form {
     }
     bool CanUpdate(){
         return !closing&&!connecting&&loaded&&status=="ready"&&!Visible&&!IsWindowVisible(Handle)&&
-            service.Running&&signIn==null&&!readingLine&&forgetting.Count==0&&web!=null&&Local(web.Source);
+            service.Running&&signIn==null&&(personal==null||!personal.Holding)&&!readingLine&&forgetting.Count==0&&web!=null&&Local(web.Source);
     }
     async Task<bool> PageIdle(){
         if(!CanUpdate())return false;
@@ -189,7 +236,7 @@ sealed class Desktop : Form {
         var query=view.ExecuteScriptAsync("window===top && window.agentHubUpdateIdle?.()===true");
         return await Task.WhenAny(query,Task.Delay(4000))==query&&await query=="true"&&view==web&&CanUpdate();
     }
-    DateTime nextPulse;
+    long nextPulse;
     void ReportListChecks(){
         if(!agreed||closing||!loaded||!Visible||web==null||!Local(web.Source))return;
         // Send only times during an idle inbox. No images or messages.
@@ -201,8 +248,11 @@ sealed class Desktop : Form {
         service.Keep();
         CheckConsent();
         if(!agreed)return;
+        var panel=signIn as SocialSignIn;
+        if(panel!=null)panel.LetGo();
         indicators.FlushPending(social.AudibleUnreadFor);inboxSources.Poll();
-        if(DateTime.UtcNow>=nextPulse){nextPulse=DateTime.UtcNow.AddSeconds(12);ReportListChecks();}
+        long now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if(InboxRecovery.Reached(now,nextPulse,12000)){nextPulse=now+12000;ReportListChecks();}
         await social.Poll(ShowSocial);
     }
     // Reading other apps starts only after the owner agreed on the page, and stops the moment they take it back.
@@ -233,22 +283,32 @@ sealed class Desktop : Form {
         forgetting.Remove(source);
         ShowSocial(false);
     }
-    void SignIn(string source){
-        if(signIn!=null){signIn.Activate();return;}
+    void SignIn(string source,string review=null,string draft=null,DirectReview session=null){
+        if(signIn!=null){
+            var panel=signIn as SocialSignIn;
+            if(panel!=null&&panel.Docked)panel.RevealReview();
+            else signIn.Activate();
+            return;
+        }
         if(!agreed||!social.Enabled(source)||forgetting.Contains(source))return;
         string name=source=="line"?"LINE":source=="instagram"?"Instagram":source=="messenger"?"Messenger":"Threads";
-        inboxSources.Hold(source,true);
-        signIn=source=="line"?(Form)new LinePairing(Icon):new SocialSignIn(source,name,Icon);
+        signIn=source=="line"?(Form)new LinePairing(Icon):new SocialSignIn(source,name,Icon,review,draft,session);
+        inboxSources.Hold(source,true,review!=null);
         signIn.FormClosed+=delegate{
             var window=signIn as LinePairing;
             signIn=null;
             if(closing||inboxSources==null)return;
-            inboxSources.Hold(source,false);
+            if(review!=null||personal!=null&&personal.Holding){LayoutView();FocusView();}
+            inboxSources.Hold(source,false,review!=null);
             if(window!=null&&window.Paired)social.Command("line-sync-resume");
             ShowSocial(false);
         };
         ShowSocial(false);
-        signIn.Show();
+        if(review!=null){
+            session.settled=()=>ShowSocial(false);
+            ((SocialSignIn)signIn).PauseChanged=on=>{if(!closing&&inboxSources!=null)inboxSources.Pause(source,on);};
+            ((SocialSignIn)signIn).DockReview(this,LayoutView);
+        }else{if(personal!=null&&personal.Holding)LayoutView();signIn.Show();}
     }
     async void AskWindows(){
         try{
@@ -260,6 +320,7 @@ sealed class Desktop : Form {
     void ShowSocial(bool pop){
         if(closing)return;
         // Notify on a new delivery only, never for a restored inbox or a photo refresh.
+        indicators.Paused=signIn is SocialSignIn&&((SocialSignIn)signIn).Paused?((SocialSignIn)signIn).Brand:null;
         indicators.Update(hubCount+social.Unread,status,pop);
         if(pop&&!indicators.Foreground){
             indicators.Signal("line",social.NewLineAlertCount());
@@ -272,7 +333,7 @@ sealed class Desktop : Form {
             if(!Local(web.Source))return;
             // WebView2 can own keyboard focus in a different process. Check the
             // top-level foreground HWND separately from browser focus.
-            var packet=social.Packet(pop&&indicators.Foreground,pop,agreed,signIn is LinePairing?"line":signIn!=null?"site":null,true);
+            var packet=social.Packet(pop&&indicators.Foreground,pop,agreed,signIn is LinePairing?"line":signIn is SocialSignIn&&((SocialSignIn)signIn).Reviewing?"review":signIn!=null?"site":null,true);
             web.PostWebMessageAsJson(new JavaScriptSerializer{MaxJsonLength=67108864}.Serialize(packet));
         }catch(COMException){}catch(InvalidOperationException){}
     }
@@ -344,9 +405,22 @@ sealed class Desktop : Form {
 #endif
     void LayoutView(){
         if(controller!=null){
+            if(privacy){
+                controller.IsVisible=false;
+                if(personal!=null)personal.Arrange(false);
+                if(signIn!=null&&signIn.Visible){wasSignIn=true;signIn.Hide();}
+                curtain.BringToFront();Record();return;
+            }
             bool active=Visible&&WindowState!=FormWindowState.Minimized;
-            if(active)controller.Bounds=ClientRectangle;
-            controller.IsVisible=active&&loaded;
+            var panel=signIn as SocialSignIn;
+            var bounds=panel!=null&&panel.Docked?panel.ArrangeReview(active&&loaded):ClientRectangle;
+            if(personal!=null){
+                var area=personal.Arrange(active&&loaded&&signIn==null);
+                if(signIn==null)bounds=area;
+            }
+            bool show=active&&loaded&&bounds.Width>0&&bounds.Height>0;
+            if(show)controller.Bounds=bounds;
+            controller.IsVisible=show;
         }
         Record();
     }
@@ -388,7 +462,8 @@ sealed class Desktop : Form {
                 indicators.OverlayResult.HasValue?indicators.OverlayResult.Value.ToString():"null",
                 controller!=null&&controller.IsVisible?"true":"false",social.State,social.Count,social.Unread,socialDisplayed);
             var sources=new JavaScriptSerializer().Serialize(social.Diagnostics());
-            var frame=new JavaScriptSerializer().Serialize(new{theme=frameTheme,color=frameColor,applied=frameApplied,verified=frameVerified,badgeStyles});
+            var frame=new JavaScriptSerializer().Serialize(new{theme=frameTheme,color=frameColor,applied=frameApplied,verified=frameVerified,badgeStyles,
+                privacy,mini,quiet,hotkeys=bindings.Count,personalEnabled=personal==null?0:personal.Installed.Length,personalOpen=personal==null?0:personal.Opened.Length});
 #if !FIXTURE
             if(updates!=null)state=state.Substring(0,state.Length-1)+",\"updates\":"+new JavaScriptSerializer().Serialize(updates.Status())+"}";
 #endif
@@ -406,9 +481,10 @@ sealed class Desktop : Form {
     }
     volatile string lineRequest;
     bool readingLine;
-    async void RecentLine(CoreWebView2 view,string request,string key){
+    async void RecentLine(CoreWebView2 view,string request,string key,bool both){
         if(!loaded||!Visible||!indicators.Foreground||closing||view!=web)return;
         var q=social.LineThread(key);
+        if(q!=null)q.both=both;
         var result=new LineTiming.Result(q==null?"identity":"busy");
         if(q!=null&&!readingLine){
             readingLine=true;
@@ -431,13 +507,17 @@ sealed class Desktop : Form {
         try{
             if(closing||view!=web||!loaded||!Visible||!indicators.Foreground||!Local(view.Source))return;
             view.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new{
-                type="hub-line-recent",request=request,key=key,state=result.state,partial=result.partial,
+                type="hub-line-recent",request=request,key=key,both=both,state=result.state,partial=result.partial,
                 messages=result.state=="ok"?result.incoming:null
             }));
         }catch(COMException){}catch(InvalidOperationException){}
     }
     void Wire(CoreWebView2 view){
         view.Settings.AreHostObjectsAllowed=false;
+        if(controller!=null)controller.GotFocus+=delegate{
+            var panel=signIn as SocialSignIn;
+            if(panel!=null&&panel.Docked)panel.SuspendApproval();
+        };
         view.Settings.IsWebMessageEnabled=true;
         view.Settings.IsPasswordAutosaveEnabled=false;
         view.Settings.IsGeneralAutofillEnabled=false;
@@ -461,8 +541,45 @@ sealed class Desktop : Form {
             if(!Local(e.Source)||!Local(view.Source)||view!=web)return;
             string text;
             try{text=e.TryGetWebMessageAsString();}catch(ArgumentException){return;}
+            if(text!=null&&text.StartsWith("hub-daily:",StringComparison.Ordinal)&&text.Length<76){
+                DailyMessage(text.Substring(10));return;
+            }
+            if(text!=null&&text.StartsWith("hub-handback:",StringComparison.Ordinal)&&text.Length<4200){
+                var parts=text.Split(new[]{':'},4);
+                if(parts.Length!=4||!Regex.IsMatch(parts[2],@"\A[0-9a-f]{32}\z"))return;
+                bool placed=personal!=null&&signIn==null&&loaded&&Visible&&indicators.Foreground&&
+                    personal.BringDraft(parts[1],parts[2],parts[3]);
+                view.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new{type="hub-handback-v1",ticket=parts[2],placed}));
+                return;
+            }
+            if(text!=null&&text.StartsWith("hub-personal:",StringComparison.Ordinal)&&text.Length<48){
+                var parts=text.Split(':');
+                if(parts.Length==3&&(parts[2]=="en"||parts[2]=="zh"))PersonalCommand(parts[1],parts[2]=="en");
+                return;
+            }
             if(text=="hub-theme-v1:dark"||text=="hub-theme-v1:light"){
                 ApplyFrame(text=="hub-theme-v1:dark");Record();return;
+            }
+            if(text!=null&&text.StartsWith("hub-reply:",StringComparison.Ordinal)){
+                if(closing||!agreed||!loaded)return;
+                // Already typed text may finish saving on blur. Reading a draft
+                // or opening the official site always needs the foreground Hub.
+                bool resolving=text.StartsWith("hub-reply:resolve:",StringComparison.Ordinal);
+                var result=social.Reply(text,Visible&&indicators.Foreground&&(!resolving||signIn==null));
+                if(result==null)return;
+                if(result.address!=null){
+#if FIXTURE
+                    result.result="changed";
+#else
+                    if(signIn!=null||inboxSources==null||forgetting.Contains(result.source)||AppHome.Profiles.InUse(result.source))
+                        result.result="busy";
+                    else SignIn(result.source,result.address,result.copy,result.session);
+#endif
+                }
+                try{view.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(result));}
+                catch(COMException){}catch(InvalidOperationException){}
+                if(result.refresh)ShowSocial(false);
+                return;
             }
             if(text!=null&&text.Length<=96&&text.StartsWith("social:")){
                 if(text=="social:hello"){ShowSocial(false);return;}
@@ -476,8 +593,8 @@ sealed class Desktop : Form {
                     if(text=="social:line-close:"+lineRequest)lineRequest=null;
                     return;
                 }
-                var request=Regex.Match(text,@"\Asocial:line-recent:([0-9a-f]{16}):(inbox-[0-9a-f]{32}|line-\d{1,10}-\d{1,20})\z");
-                if(request.Success){RecentLine(view,request.Groups[1].Value,request.Groups[2].Value);return;}
+                var request=Regex.Match(text,@"\Asocial:line-(?:recent|dialog):([0-9a-f]{16}):(inbox-[0-9a-f]{32}|line-\d{1,10}-\d{1,20})\z");
+                if(request.Success){RecentLine(view,request.Groups[1].Value,request.Groups[2].Value,text.StartsWith("social:line-dialog:"));return;}
                 if(!loaded||!Visible||!ContainsFocus)return;
                 var clean=Regex.Match(text,@"\Asocial:clean:(read|photos):(instagram|messenger|line|threads):([0-9]{1,10})\z");
                 if(clean.Success){
@@ -498,11 +615,12 @@ sealed class Desktop : Form {
                 if(text.StartsWith("social:retry:")&&signIn==null&&inboxSources!=null){
                     string source=text.Substring(13);
                     if(SocialNotifications.Sources.Contains(source)&&social.Enabled(source)&&!forgetting.Contains(source)){
-                        inboxSources.Reset(source);ShowSocial(false);inboxSources.Poll();
+                        inboxSources.Reset(source,true);ShowSocial(false);inboxSources.Poll();
                     }
                     return;
                 }
                 if(text.StartsWith("social:login:")&&SocialNotifications.Sources.Contains(text.Substring(13))){SignIn(text.Substring(13));return;}
+                if(signIn!=null&&text.StartsWith("social:toggle:"))return;
                 if(text.StartsWith("social:logout:")&&SocialNotifications.Sources.Contains(text.Substring(14))){
                     string gone=text.Substring(14);
                     if(signIn!=null)return;
@@ -516,6 +634,7 @@ sealed class Desktop : Form {
                         if(text.StartsWith("social:rule:")&&inboxSources!=null)inboxSources.CancelScan();
                         if(text.StartsWith("social:toggle:")&&inboxSources!=null)inboxSources.Reset(text.Substring(14));
                         if(text=="social:recheck-ig"&&inboxSources!=null)inboxSources.Reset("instagram");
+                        if(text=="social:recheck-messenger"&&inboxSources!=null)inboxSources.Reset("messenger");
                         ShowSocial(false);
                     }
                 }
@@ -534,10 +653,11 @@ sealed class Desktop : Form {
             badgeStyles=0;
             loaded=e.IsSuccess&&Local(view.Source);
             if(!loaded){
-                notice.Text="Agent Hub 載入失敗，請從系統匣重新連線。";
+                notice.Text="NovaHub 載入失敗，請從系統匣重新連線。";
                 notice.Show();LayoutView();SetStatus("down",hubCount);return;
             }
             notice.Hide();LayoutView();FocusView();ShowSocial(false);
+            PersonalCommand("list",personalEnglish);
             string css=SocialBadges.Styles(Data);
             if(css.Length==0)return;
             try{
@@ -590,7 +710,7 @@ sealed class Desktop : Form {
             if(!closing)throw new TimeoutException();
         }catch(Exception ex){
             if(!closing){
-                notice.Text=(service.Problem??"Agent Hub 沒有回應。")+"\n"+
+                notice.Text=(service.Problem??"NovaHub 沒有回應。")+"\n"+
                     (ex is WebView2RuntimeNotFoundException?"這台電腦缺少 Microsoft Edge WebView2，請先安裝。":"修正後從系統匣選「重新連線」。");
                 notice.Show();
                 SetStatus("down",hubCount);
@@ -599,15 +719,20 @@ sealed class Desktop : Form {
     }
     void ExitUI(){closing=true;Application.ExitThread();}
     protected override void WndProc(ref Message msg){
+        if(msg.Msg==0x0312&&bindings!=null){
+            string action;
+            if(bindings.TryGetValue(msg.WParam.ToInt32(),out action)){InvokeDaily(action);return;}
+        }
         base.WndProc(ref msg);
         if(msg.Msg==TaskbarReady&&indicators!=null){indicators.Overlay();Record();}
     }
     protected override void Dispose(bool disposing){
         if(disposing&&!IsDisposed){
-            closing=true;signals.Dispose();socialTimer.Dispose();
+            ClearKeys();closing=true;signals.Dispose();socialTimer.Dispose();
 #if !FIXTURE
             if(updates!=null)updates.Dispose();
 #endif
+            if(personal!=null)personal.Dispose();
             if(signIn!=null)signIn.Dispose();
             if(inboxSources!=null)inboxSources.Dispose();
             if(controller!=null){controller.Close();controller=null;}

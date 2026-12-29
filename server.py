@@ -23,9 +23,11 @@ from settings import DATA, HOME, PORT, ROOT
 from setup import Setup
 from update_gate import UpdateGate
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 def web_app(hub, port=PORT, classroom=None, outside=None, updates=None):
+    from extension_host import ExtensionHost
+    extensions=ExtensionHost(hub.folder)
     setup=Setup(hub,classroom,outside)
     if updates:updates.setup=setup
     # Only the owner on this computer may enter Community as the desktop operator.
@@ -50,11 +52,25 @@ def web_app(hub, port=PORT, classroom=None, outside=None, updates=None):
         return JSONResponse(hub.search(req.query_params.get("q","")))
 
     async def change(req):
+        if req.path_params["action"] == "personal-import":
+            import personal_history
+            check(not req.scope.get("phone") and req.headers.get("origin") == "http://"+req.headers.get("host",""), "Desktop only")
+            check(req.headers.get("content-type") == "application/octet-stream", "Invalid file")
+            raw = bytearray()
+            async for part in req.stream():
+                check(len(raw)+len(part) <= personal_history.LIMIT, "單檔上限 32 MiB / Export too large")
+                raw.extend(part)
+            from urllib.parse import unquote
+            return JSONResponse(await extensions.request(dict(op="previewHistory", site=req.headers.get("x-site"),
+                label=unquote(req.headers.get("x-account-label", "")), _raw=bytes(raw))))
         check(req.headers.get("content-type","").split(";")[0]=="application/json","需要 JSON")
+        extended = req.path_params["action"]=="extensions" and req.headers.get("x-desk-write")=="1"
+        if extended:
+            check(not req.scope.get("phone") and req.headers.get("origin")=="http://"+req.headers.get("host",""),"Desktop only")
         content = bytearray()
         async for chunk in req.stream():
             content += chunk
-            check(len(content)<=(attachments.WIRE if req.path_params["action"]=="send" else 64000),"附件或訊息過長")
+            check(len(content)<=(attachments.WIRE if req.path_params["action"]=="send" else 12000000 if extended else 420000 if req.path_params["action"]=="extensions" else 64000),"附件或訊息過長")
         data = json.loads(content)
         check(isinstance(data,dict) and all(isinstance(data.get(k), (str,type(None)))
               for k in ("id","room","parent","mode")), "無效的請求")
@@ -76,6 +92,10 @@ def web_app(hub, port=PORT, classroom=None, outside=None, updates=None):
         if action=="setup":
             check(not req.scope.get("phone") or data.get("op") in SETUP,"這項設定請在電腦上改")
             return JSONResponse(await setup.action(data))
+        if action=="extensions":
+            check(not extended or data.get("op")=="saveDesk","Invalid desk action")
+            check(not req.scope.get("phone") and req.headers.get("origin")=="http://"+req.headers.get("host",""),"Desktop only")
+            return JSONResponse(await extensions.request(data))
         if action=="pages":return JSONResponse(await hub.own.pages.request(data))
         if isinstance(classroom,Rooms):
             if action=="codex-models":return JSONResponse(await classroom.catalog_models())
@@ -218,7 +238,7 @@ async def serve():
         done,_=await asyncio.wait([door.task,requested],return_when=asyncio.FIRST_COMPLETED)
         opening.cancel()
         await asyncio.gather(opening,return_exceptions=True)
-        if requested not in done:raise RuntimeError("The Agent Hub listener stopped unexpectedly")
+        if requested not in done:raise RuntimeError("The NovaHub listener stopped unexpectedly")
     finally:
         await outside.stop()
         if door:await door.close()

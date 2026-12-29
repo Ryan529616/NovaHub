@@ -173,10 +173,18 @@ sealed class SocialItem {
         return copy;
     }
     public string conversation;
+    // Only a transient selector and presence flag reach the owner inbox.
+    public string replySlot;
+    public bool hasReply;
+    internal int replyVersion;
+    internal string reply,fbOwner;
+    internal List<HistoryLine> trail;
+    public List<HistoryLine> exchanges {get{return replySlot==null?null:trail;}}
+    public bool fbConfirmed,sendHeld;
     internal bool igRoute;
     internal string igRecipient;
     internal string igPhotoOwner;
-    public bool igPending,igGroup;
+    public bool igPending,igGroup,igConfirmed;
     public string igName,igLabel;
     public int igSummaryCount;
     internal string igId;
@@ -331,7 +339,7 @@ sealed partial class SocialNotifications {
                 if(consecutive>0)recovered=at;
                 consecutive=0;return;
             }
-            if(state=="starting"||state=="signingIn")return;
+            if(state=="starting"||state=="signingIn"||state=="review"||state=="paused")return;
             if(consecutive++==0)interruptions++;
             lastProblem=at;
             switch(state){
@@ -368,9 +376,8 @@ sealed partial class SocialNotifications {
     readonly MessengerTiming messengerTiming=new MessengerTiming();
     int restored;
     bool cacheError;
-    readonly long baseline=DateTimeOffset.UtcNow.ToFileTime();
-    long lastVersion=-1;
-    DateTime refresh;
+    internal long baseline=DateTimeOffset.UtcNow.ToFileTime();
+    internal long lastVersion=-1,refresh;
     int generation;
     bool running;
     internal string State="starting";
@@ -418,6 +425,8 @@ sealed partial class SocialNotifications {
     }
     internal object Diagnostics(){
         return new {links=Sources.ToDictionary(s=>s,s=>SocialLinks.Count(s)),lastOpen=lastOpen,sources=states,checks=ListChecks(),received=arrived,imported=imported,nativeUnread=nativeUnread,
+            reviewReady=new{instagram=rows.Where(i=>i.igConfirmed&&i.replySlot!=null).Select(i=>i.threadKey).Distinct().Count(),
+                messenger=rows.Where(i=>i.fbConfirmed&&i.replySlot!=null).Select(i=>i.threadKey).Distinct().Count()},
             totals=Sources.ToDictionary(s=>s,s=>rows.Count(x=>x.source==s)),
             readPreviews=Sources.ToDictionary(s=>s,s=>rows.Count(x=>x.source==s&&x.listOnly)),
             igTargets=rows.Count(i=>i.igRoute),igConversations=rows.Where(i=>i.igRoute).Select(i=>i.threadKey).Distinct().Count(),
@@ -444,7 +453,8 @@ sealed partial class SocialNotifications {
         states.Remove(name);icons.Remove(name);
         nativeUnread.Remove(name);
         SocialLinks.Forget(name);
-        if(name=="instagram"){instagram.Clear();igPrevious.Clear();igWatching=igEligible=igListRows=igIdentifiedRows=0;igAccount="unknown";}
+        if(name=="messenger"){verifiedFacebook.Clear();fbViewer=null;}
+        if(name=="instagram"){confirmedInstagram.Clear();instagram.Clear();igPrevious.Clear();igWatching=igEligible=igListRows=igIdentifiedRows=0;igAccount="unknown";}
         if(name=="line"){LinePhotos.Clear();lineRefresh.Reset();lineTiming.Reset();lineSync.Reset();UpdateLineCaptions(null,0);}
         if(name=="messenger"){messengerTiming.Clear();watchingMessenger=false;lastMessengerSequence=0;}
     }
@@ -515,6 +525,8 @@ sealed partial class SocialNotifications {
             string label=linked?name??resolved??NotificationHistory.TemporaryName(group.Key.threadKey):null;
             foreach(var item in group){
                 item.conversation=alias;
+                item.igConfirmed=linked&&direct&&!excluded&&confirmedInstagram.Contains(item.threadKey)
+                    &&item.igRecipient!=null&&item.ignored==null&&!history.Error&&!history.InstagramPaused;
                 // A list count has no message body. Never attach the text of a prior push.
                 if(item.source=="instagram")item.igSummaryCount=InstagramSummary(item);
                 item.igLabel=label;item.igName=name;item.igGroup=excluded;
@@ -568,6 +580,7 @@ sealed partial class SocialNotifications {
         var photos=new List<string>();
         rendered=null;
         PrepareConversations();
+        PrepareReplies(agreed);
         var key=arrivedNow&&rows.Any(i=>i.key==arrivalKey&&!i.muted)?arrivalKey:null;
         if(key==null)pop=false;
         return new {type="hub-social-v1",agreed=agreed,signing=signing,login=Sources.ToDictionary(s=>s,s=>AppHome.SignedIn(s)),revision=++revision,state=State,items=compact?CompactPhotos(rows,photos):rows.ToArray(),photos=photos,off=disabled.ToArray(),pop=pop,arrival=key,opens=true,sources=states,
@@ -579,16 +592,17 @@ sealed partial class SocialNotifications {
         var owner=PreviewPhotos.InstagramOwner(rows);
         foreach(var item in rows)history.ApplyChoice(item,owner);
     }
-    bool Add(SocialItem item,bool inbox){
+    bool Add(SocialItem item,bool inbox,long since=0){
         NotificationRules.Classify(item,history);
         // De-duplicate the OS and inbox paths only. Two real messages from
         // the same source channel may legitimately have identical text.
+        // A row found after a gap in the list readings may have had its Windows notification at any time since.
         var other=rows.FirstOrDefault(x=>!x.paired&&x.source==item.source&&
             (item.source!="instagram"||x.igRecipient==null||item.igRecipient==null||x.igRecipient==item.igRecipient)&&
             (x.igId==null||item.igRoute&&x.threadKey==item.threadKey&&x.nativeAt>0&&
               (item.igRecipient==null||x.igRecipient==item.igRecipient)&&Math.Abs(x.nativeAt-item.at)<=30000)&&
             (x.threadKey==null||item.threadKey==null||x.threadKey==item.threadKey)&&
-            (Math.Abs(x.at-item.at)<=90000||((x.imported||item.imported)&&x.preview.Length>0&&
+            (Math.Abs(x.at-item.at)<=90000||since>0&&x.at>=since-90000&&x.at<=item.at||((x.imported||item.imported)&&x.preview.Length>0&&
              !PlatformLabel(x.source,x.title)&&(inbox?x:item).at<=(baseline-116444736000000000L)/10000L))&&
             x.key.StartsWith("inbox-")!=inbox&&x.preview==item.preview&&
             (x.title==item.title||(item.igRoute||x.igRoute)&&x.threadKey==item.threadKey||(item.source=="instagram"&&
@@ -628,9 +642,14 @@ sealed partial class SocialNotifications {
         }
         rows.Add(item);
         history.ApplyChoice(item,item.source=="instagram"?PreviewPhotos.InstagramOwner(rows):null);
-        bool notify=item.unread&&!item.imported&&item.ignored==null&&!item.muted;
+        bool notify=item.unread&&!item.imported&&item.ignored==null&&!item.muted&&!(inbox&&since>0&&Announced(item,since));
         if(notify&&(arrivalKey==null||item.at>=arrivalAt)){arrivalKey=item.key;arrivalAt=item.at;}
         return notify;
+    }
+    // Windows already announced this chat while its list could not be read, in words of its own. The row is new, the alert is not.
+    bool Announced(SocialItem item,long since){
+        return rows.Any(x=>x!=item&&!x.paired&&x.source==item.source&&x.title==item.title&&!x.key.StartsWith("inbox-")&&
+            (x.threadKey==null||item.threadKey==null||x.threadKey==item.threadKey)&&x.at>=since-90000&&x.at<=item.at);
     }
     void SyncInboxPhotos(string source){
         PreviewPhotos archive;
@@ -653,7 +672,7 @@ sealed partial class SocialNotifications {
             int excess=group.Count()-NotificationHistory.Limit;
             if(excess<=0)continue;
             // Reclaim old read snapshots first. Keep capacity and eviction counters independent.
-            var discard=new HashSet<SocialItem>(group.OrderBy(x=>x.unread&&x.ignored==null?3:
+            var discard=new HashSet<SocialItem>(group.OrderBy(x=>Held(x)?6:x.reply!=null?5:x.trail!=null&&x.trail.Count>0?4:x.unread&&x.ignored==null?3:
                 x.remindAt>0||x.pinned?2:x.listOnly||x.ignored!=null?0:1)
                 .ThenBy(x=>MessageTime(x)).ThenBy(x=>x.at).Take(excess));
             rows.RemoveAll(discard.Contains);
@@ -825,7 +844,7 @@ sealed partial class SocialNotifications {
         // Keep prior incoming text if a later, distinct read event was observed.
         // Equal or unresolved clocks may be corrections to the same snapshot.
         var snapshot=thread.Where(x=>x.listOnly).OrderByDescending(MessageTime).FirstOrDefault();
-        if(snapshot!=null&&item.sourceAt<=MessageTime(snapshot)){
+        if(snapshot!=null&&snapshot.reply==null&&snapshot.trail==null&&item.sourceAt<=MessageTime(snapshot)){
             item.key=snapshot.key;
             rows.Remove(snapshot);
         }
@@ -904,6 +923,21 @@ sealed partial class SocialNotifications {
         igPrevious=next;
         return changed;
     }
+    // Fewer unread with other words: either the earlier ones were read elsewhere and this one is new, or the last
+    // one was taken back and an earlier one shows again. The list clock tells a repeated sentence from the old one.
+    bool Shown(string source,InboxRow r,long now){
+        string key=NotificationHistory.Key(r),text=Plain(r.preview,150);
+        if(Regex.IsMatch(text,"收回(?:了)?(?:一則)?訊息|unsent a message",RegexOptions.IgnoreCase))return true;
+        var clock=new SocialItem{at=now};
+        InboxTime.Stamp(source,r,clock,now);
+        return rows.Any(i=>i.source==source&&i.threadKey==key&&i.preview==text&&(clock.nativeAt==0||clock.nativeAt-MessageTime(i)<60000));
+    }
+    // The saved rows belong to a known Messenger account, but this page did not say whose list it shows.
+    // That is not a different account yet: keep both apart and read again.
+    internal bool Unconfirmed(string source,InboxPage page){
+        return source=="messenger"&&page.state=="ready"&&page.rows!=null&&page.ViewerKey==null&&
+            rows.Any(i=>i.source==source&&i.fbOwner!=null);
+    }
     internal void Accept(string source,InboxPage page,InboxChanges changes,Action<bool> emit){
         arrivalKey=null;
         if(!Enabled(source))return;
@@ -918,6 +952,14 @@ sealed partial class SocialNotifications {
                 page=InboxPage.Failed("account");
             }
         }
+        if(Unconfirmed(source,page))page=InboxPage.Failed("starting");
+        if(source=="messenger"&&page.state=="ready"&&page.rows!=null&&page.ViewerKey!=null&&
+           rows.Any(i=>i.source==source&&i.fbOwner!=null&&i.fbOwner!=page.ViewerKey)){
+            // Do not pollute the archived owner's history or routes on an
+            // account switch in a shared WebView profile.
+            changes.Clear();SocialLinks.Forget(source);icons.Remove(source);
+            page=InboxPage.Failed("account");
+        }
         if(page.state=="ready"&&page.rows!=null)SocialLinks.Learn(source,page);
         bool changed=migrated||!states.ContainsKey(source)||states[source]!=page.state;
         if(source=="instagram"&&(page.state=="account"||page.state=="login")){
@@ -925,7 +967,9 @@ sealed partial class SocialNotifications {
             if(inboxArchives[source].Count>0)inboxArchives[source].Clear();
         }
         states[source]=page.state;
+        if(source=="messenger")changed|=ObserveFacebook(page);
         if(source=="instagram"){
+            changed|=ObserveInstagramIdentity(page);
             int watching=page.state=="ready"&&page.rows!=null?page.rows.Count(r=>r.IgDelivery!=null):0;
             changed|=igWatching!=watching||igEligible!=page.IgEligible;
             igWatching=watching;igEligible=page.IgEligible;
@@ -1021,7 +1065,7 @@ sealed partial class SocialNotifications {
             foreach(var r in updates){
                 bool modified;
                 var prior=source=="line"?history.LastLine(r):null;
-                bool accept=history.Observe(source,r,now,out modified);
+                bool accept=history.Observe(source,r,now,out modified,x=>Shown(source,x,now));
                 dirty|=modified;
                 if(!accept||covered.Contains(r))continue;
                 var counter=r.Initial?imported:arrived;
@@ -1045,7 +1089,7 @@ sealed partial class SocialNotifications {
                 // receipt and one copy of the message, never a second alert.
                 var snapshot=rows.Where(x=>x.source==source&&x.threadKey==notice.threadKey&&x.listOnly)
                     .OrderByDescending(MessageTime).FirstOrDefault();
-                if(snapshot!=null&&snapshot.preview==notice.preview&&
+                if(snapshot!=null&&snapshot.reply==null&&snapshot.trail==null&&snapshot.preview==notice.preview&&
                    (notice.imported||notice.sourceAt<=0||Math.Abs(snapshot.sourceAt-notice.sourceAt)<60000)){
                     rows.Remove(snapshot);
                     notice.key=snapshot.key;
@@ -1059,7 +1103,7 @@ sealed partial class SocialNotifications {
                     }
                 }
                 if(source=="line")QueueLine(notice,r,prior,page);
-                pop|=Add(notice,true);
+                pop|=Add(notice,true,r.Since);
                 if(source=="messenger"&&r.observedRead){
                     history.Observe(source,new InboxRow{id=r.id,unread=false},now,out modified);
                     dirty=true;
@@ -1085,6 +1129,7 @@ sealed partial class SocialNotifications {
                     }
                 }
             }
+            if(source=="messenger"&&BindFacebook())dirty=changed=true;
             Trim();
             if(source=="line")changed|=UpdateLineCaptions(page.rows,now);
             if(source=="messenger"&&messengerTiming.Observe(page.rows,rows,now))dirty=changed=true;
@@ -1094,7 +1139,7 @@ sealed partial class SocialNotifications {
         }
         // Report only completed reads. Auth prompts, retries and a suspended
         // WebView must not advance the most recent successful read.
-        if(page.state!="signingIn"&&page.state!="starting"){
+        if(page.state!="signingIn"&&page.state!="starting"&&page.state!="review"&&page.state!="paused"){
             attempts[source]=Millis();
             ConnectionCheck check;
             if(!checksBySource.TryGetValue(source,out check))checksBySource[source]=check=new ConnectionCheck();
@@ -1109,7 +1154,11 @@ sealed partial class SocialNotifications {
         bool added=false;
         State=batch.state;
         if(State=="denied"){
-            rows.RemoveAll(x=>!x.key.StartsWith("inbox-")&&!x.paired);seen.Clear();
+            rows.RemoveAll(x=>x.reply==null&&x.trail==null&&!x.key.StartsWith("inbox-")&&!x.paired);seen.Clear();
+            foreach(var item in rows.Where(x=>x.reply!=null||x.trail!=null)){
+                if(!item.key.StartsWith("inbox-"))seen.Add(item.key);
+                if(item.windowsKey!=null)seen.Add(item.windowsKey);
+            }
             foreach(var s in Sources.Where(Enabled)){history.Save(s,rows,seen);SyncInboxPhotos(s);}
             return false;
         }
@@ -1159,6 +1208,13 @@ sealed partial class SocialNotifications {
         }
         return added;
     }
+    // After the clock was set back, what arrives next would look older than this run and count as read.
+    internal void ClockBack(long now){
+        long time=now*10000L+116444736000000000L;
+        if(time<baseline)baseline=time-TimeSpan.FromMinutes(1).Ticks;
+    }
+    // -1 reads the whole notification list again, at least once a minute.
+    internal long ScanFrom(long now){return InboxRecovery.Reached(now,refresh,60000)?-1:lastVersion;}
     internal async Task Poll(Action<bool> emit){
         if(running)return;
         running=true;
@@ -1169,13 +1225,14 @@ sealed partial class SocialNotifications {
             int count=rows.Count;
             int photos=rows.Count(x=>x.avatar!=null);
             Snapshot batch;
-            long version=DateTime.UtcNow>=refresh?-1:lastVersion;
+            ClockBack(Millis());
+            long version=ScanFrom(Millis());
             var linked=new HashSet<string>(rows.Where(x=>x.igRoute&&x.igRecipient!=null).Select(x=>x.windowsKey??x.key));
             try{batch=await Task.Run(()=>Scan(off,version,linked));}
             catch(Exception){batch=new Snapshot{state="error"};}
             if(gen!=generation||batch==null)return;
             lastVersion=batch.state=="ready"?batch.version:-1;
-            refresh=DateTime.UtcNow.AddSeconds(60);
+            refresh=Millis()+60000;
             if(batch.state=="ready"||batch.state=="denied"||batch.state=="paused"){
                 cacheError=false;
                 int supplied=batch.items.Count(x=>x.avatar!=null);
@@ -1204,6 +1261,11 @@ sealed partial class SocialNotifications {
             if(reminder&&(parts[2].Length>15||parts[2].Any(c=>c<'0'||c>'9')||!Int64.TryParse(parts[2],System.Globalization.NumberStyles.None,
                System.Globalization.CultureInfo.InvariantCulture,out when)||when>253402300799999L))return false;
             return history.Organize(item,parts[0],when,rows,seen);
+        }
+        if(cmd=="recheck-messenger"){
+            if(!Enabled("messenger")||!AccountMismatch("messenger"))return false;
+            generation++;
+            return true;
         }
         if(cmd=="recheck-ig"){
             if(!Enabled("instagram"))return false;

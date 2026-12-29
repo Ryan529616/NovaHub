@@ -23,7 +23,7 @@ async function startSocial(){
     <Welcome first :api="api" :beat="beat" @changed="emit('changed')" @done="emit('done',$event)"/>
   </template>
   <div v-else class="first-choice">
-    <div class="start-brand"><img src="/orbit.svg" alt="">Agent Hub
+    <div class="start-brand"><img src="/orbit.svg" alt=""><span>NovaHub</span>
       <button @click="setEnglish(!english)">{{english?'繁體中文':'English'}}</button>
     </div>
     <h1>{{tr('想先從哪裡開始？','Where would you like to start?')}}</h1>
@@ -47,6 +47,7 @@ async function startSocial(){
 <style scoped>
 .start-brand,.start-route,.start-route span,.setup-back{display:flex;align-items:center}
 .start-brand{gap:10px;font-size:18px;font-weight:700}
+.start-brand span{letter-spacing:-.5px;font-size:20px}.start-brand small{color:var(--muted);font-size:12px;font-weight:500;letter-spacing:0;white-space:nowrap}
 .start-brand img{width:36px;height:36px}
 .start-brand button,.setup-back{font-size:13px;font-weight:550;color:var(--blue);padding:7px 9px}
 .start-brand button{margin-left:auto}

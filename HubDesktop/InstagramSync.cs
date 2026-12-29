@@ -23,6 +23,15 @@ sealed class InstagramDelivery {
 
 sealed partial class SocialNotifications {
     long igStarted=Millis();
+    HashSet<string> confirmedInstagram=new HashSet<string>();
+    // Read-only identity pilot. Revoke on each failed, paused or ambiguous sample.
+    bool ObserveInstagramIdentity(InboxPage page){
+        var next=InstagramReady(page)&&igAccount=="matched"
+            ?new HashSet<string>(page.ConfirmedInstagram):new HashSet<string>();
+        bool changed=!confirmedInstagram.SetEquals(next);
+        confirmedInstagram=next;
+        return changed;
+    }
     int igEligible,igWatching,igBackfilled,igMatched,igAdded;
     bool igAtCapacity;
     static readonly Regex EdgeId=new Regex(@"\A[!-~]{4,256}\z",RegexOptions.CultureInvariant);
@@ -32,7 +41,7 @@ sealed partial class SocialNotifications {
     }
     internal object InstagramStatus(){
         return new {enabled=Enabled("instagram")&&!history.InstagramPaused,eligible=igEligible,watching=igWatching,
-            backfilled=igBackfilled,matched=igMatched,added=igAdded,atCapacity=igAtCapacity&&rows.Count(x=>x.source=="instagram")>=NotificationHistory.Limit,
+            confirmed=confirmedInstagram.Count,backfilled=igBackfilled,matched=igMatched,added=igAdded,atCapacity=igAtCapacity&&rows.Count(x=>x.source=="instagram")>=NotificationHistory.Limit,
             retained=rows.Count(i=>i.source=="instagram"&&i.igId!=null)};
     }
     bool InstagramReady(InboxPage page){
@@ -52,6 +61,7 @@ sealed partial class SocialNotifications {
     // Approve BOTH aliases before reading any body. Skip collisions instead of
     // matching by name. Only pre-existing notified conversations get history.
     internal string InstagramQuery(InboxPage page,string viewer,long now){
+        page.ConfirmedInstagram.Clear();
         if(!InstagramReady(page)||NotificationHistory.InstagramAccount(viewer)!=page.ViewerKey)return null;
         var uses=page.rows.Concat(page.identities??new List<InboxRow>())
             .SelectMany(r=>new[]{r.id,r.alt}.Where(InstagramThread).Distinct()).ToLookup(x=>x);
@@ -64,6 +74,8 @@ sealed partial class SocialNotifications {
             var known=rows.Where(i=>i.source=="instagram"&&(i.threadKey==one||i.threadKey==two)).ToList();
             if(known.Where(i=>i.igRoute).Select(i=>i.threadKey).Distinct().Count()>1)continue;
             if(!r.unread&&known.Count==0)continue;
+            foreach(var receipt in known.Where(i=>i.igRoute&&i.igRecipient==page.ViewerKey))
+                page.ConfirmedInstagram.Add(receipt.threadKey);
             long since=Math.Max(now-86400000L,history.InstagramSince);
             if(!known.Any(i=>!i.listOnly&&i.at<=igStarted))since=Math.Max(since,igStarted);
             requests.Add(new {key=r.alt.Substring(10),fbid=r.id.Substring(10),since});
@@ -118,6 +130,10 @@ sealed partial class SocialNotifications {
                    NotificationRules.Reason(r.title,e.text,false,false)!=null)continue;
                 var id=NotificationHistory.InstagramMessage(page.ViewerKey,thread,e.uid);
                 bool head=e.latest&&e.at==d.at&&matches;
+                if(run.Any(x=>x.igRecipient==page.ViewerKey&&x.trail!=null&&x.trail.Any(m=>!m.mine&&m.id==id))){
+                    if(head)covered.Add(r);
+                    continue;
+                }
                 var known=run.FirstOrDefault(x=>x.igId==id);
                 if(known!=null){
                     if(head)covered.Add(r);

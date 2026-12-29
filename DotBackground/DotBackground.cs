@@ -46,7 +46,7 @@ sealed partial class DotBackground : Form {
     DotBackground(bool interactive) {
         login=interactive;
         ClientSize=new Size(1152,780);
-        Text="Agent Hub · 登入 "+Agent;
+        Text="NovaHub · 登入 "+Agent;
         ShowInTaskbar=login;
         if(login) {
             banner.Height=50;banner.Dock=DockStyle.Top;banner.TextAlign=ContentAlignment.MiddleCenter;
@@ -280,7 +280,7 @@ sealed partial class DotBackground : Form {
         using(var mutex=new Mutex(true,key,out first)){
             if(!first){
                 if(!login)Emit(new {state="occupied"});
-                else MessageBox.Show("Agent Hub 正在使用 "+Agent+"。請先在 Agent Hub 中斷連接，再重新登入。","Agent Hub");
+                else MessageBox.Show("NovaHub 正在使用 "+Agent+"。請先在 NovaHub 中斷連接，再重新登入。","NovaHub");
                 return 3;
             }
             Application.EnableVisualStyles();

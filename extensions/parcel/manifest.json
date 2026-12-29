@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "sample.parcel",
+  "name": "Parcel",
+  "kind": "messaging",
+  "runtime": "python",
+  "version": "1.0.0",
+  "description": "離線檔案、圖片與引用範例。所有訊息只在本機模擬。",
+  "capabilities": [
+    "sync",
+    "sendText",
+    "sendRich",
+    "sendFiles"
+  ]
+}

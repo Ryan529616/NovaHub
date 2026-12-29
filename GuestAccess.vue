@@ -21,7 +21,7 @@ async function off(){
     <DoorState :door="view.door" :address="view.address"/>
     <p v-if="view.by==='own'">把這個網址轉到 <code class="inline">{{view.local}}</code>，朋友才連得到。</p>
     <p v-else-if="view.door.state==='open'">第一次開啟，網址最多要等 10 分鐘才會通。</p>
-    <p>{{people?people+'。':''}}要邀請人，到聊天室右上角按「成員與邀請」。電腦要開著，Agent Hub 要在執行。</p>
+    <p>{{people?people+'。':''}}要邀請人，到聊天室右上角按「成員與邀請」。電腦要開著，NovaHub 要在執行。</p>
   </template>
   <template v-else>
     <h3>朋友從哪個網址進來</h3>

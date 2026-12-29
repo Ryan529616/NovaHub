@@ -2,6 +2,7 @@
 import {computed,ref,watch} from 'vue'
 import {UserRound} from 'lucide-vue-next'
 import {socialInitial} from './socialDisplay'
+import PersonalMark from './PersonalMark.vue'
 import SocialText from './SocialText.vue'
 const props=defineProps({item:{type:Object,required:true},app:{type:Object,required:true}})
 const emit=defineEmits(['settled'])
@@ -22,7 +23,8 @@ watch(photo,()=>{failed.value=false})
     <UserRound v-else-if="generic&&item.source==='instagram'"/>
     <span v-else-if="generic" class="platform"><component :is="app.icon"/></span>
     <span v-else><SocialText :text="socialInitial(item.title)"/></span>
-    <i v-if="(photo&&!failed)||!generic||item.source==='instagram'"><component :is="app.icon"/></i>
+    <i v-if="item.archivedWeb" class="web-logo"><PersonalMark :site="item.source"/></i>
+    <i v-else-if="(photo&&!failed)||!generic||item.source==='instagram'"><component :is="app.icon"/></i>
   </span>
 </template>
 <style scoped>
@@ -33,5 +35,5 @@ watch(photo,()=>{failed.value=false})
 i{position:absolute;right:-3px;bottom:-2px;display:grid;place-items:center;border:2px solid var(--paper);background:var(--tag);width:19px;height:19px;border-radius:50%;color:white}
 .sender i svg{width:11px;height:11px;stroke-width:2.3}
 .instagram{--tag:linear-gradient(35deg,#ee7533,#ca236a,#8051dd)}.line{--tag:#068644}
-.messenger{--tag:#4169f3}.threads{--tag:#1b1d25}
+.sender i.web-logo{border:none}.sender i.web-logo svg{width:18px;height:18px}.messenger{--tag:#4169f3}.threads{--tag:#1b1d25}
 </style>

@@ -87,20 +87,24 @@ static class AppHome {
 
 // The owner's own answer, written by the page through the service. Without it nothing social is ever read.
 sealed class Consent {
-    readonly string file=Path.Combine(AppHome.Root,"data","settings.json");
+    readonly string file;
     DateTime stamp;
     bool answer;
+    internal Consent(string path=null){file=path??Path.Combine(AppHome.Root,"data","settings.json");}
+    // Taking consent back deletes history, drafts and sign-ins, so only a file that was read in full may say so.
+    // A locked, empty, damaged or missing file keeps the last answer and is read again on the next call.
     internal bool Social(){
         try{
             var at=File.GetLastWriteTimeUtc(file);
             if(at==stamp)return answer;
             var all=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(file));
-            object agreed;
-            var map=all.TryGetValue("agreed",out agreed)?agreed as Dictionary<string,object>:null;
+            object agreed=null;
+            if(all==null||all.TryGetValue("agreed",out agreed)&&agreed!=null&&!(agreed is Dictionary<string,object>))return answer;
+            var map=agreed as Dictionary<string,object>;
             answer=map!=null&&map.ContainsKey("social")&&map["social"]!=null;
             stamp=at;
-        }catch(IOException){answer=false;}catch(UnauthorizedAccessException){answer=false;}
-         catch(ArgumentException){answer=false;}catch(InvalidOperationException){answer=false;}
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+         catch(ArgumentException){}catch(InvalidOperationException){}
         return answer;
     }
 }
@@ -162,7 +166,7 @@ sealed class Service : IDisposable {
             return;
         }
         string server=Path.Combine(AppHome.App,"server.py"),python=Python();
-        if(!File.Exists(server)||python==null){Problem="安裝不完整，請重新安裝 Agent Hub。";return;}
+        if(!File.Exists(server)||python==null){Problem="安裝不完整，請重新安裝 NovaHub。";return;}
         var now=DateTime.UtcNow;
         starts.RemoveAll(t=>now-t>TimeSpan.FromMinutes(10));
         if(starts.Count>=6){Problem="服務一直無法啟動，請看 "+Path.Combine(AppHome.Root,"service.log");return;}
@@ -188,7 +192,7 @@ sealed class Service : IDisposable {
             };
             child.BeginOutputReadLine();
             Problem=null;
-        }catch(System.ComponentModel.Win32Exception){Problem="服務無法啟動，請重新安裝 Agent Hub。";}
+        }catch(System.ComponentModel.Win32Exception){Problem="服務無法啟動，請重新安裝 NovaHub。";}
          catch(IOException){Problem="無法寫入 "+AppHome.Root;}catch(UnauthorizedAccessException){Problem="無法寫入 "+AppHome.Root;}
     }
     // Bring the service back after a crash. A copy that was already there is not ours to restart.

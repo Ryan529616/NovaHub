@@ -63,7 +63,8 @@ sealed partial class SocialNotifications {
         // The first existing unread list is a baseline. On restart a known
         // badge can safely contribute only its increase since the last save.
         if(r.Initial&&(prior==null||prior.at<history.LineSince||prior.count>=r.count))return;
-        item.lineBatch=Math.Max(1,r.count-(prior==null?0:prior.count));
+        // A lower badge started over: every message it counts came after the saved ones were read.
+        item.lineBatch=Math.Max(1,r.count-(prior==null||prior.count>r.count?0:prior.count));
         long previous=Math.Max(r.PreviousStableAt,prior==null?0:prior.at);
         item.lineAfter=Math.Max(history.LineSince,Math.Max(previous-5000,item.at-86400000L));
         item.lineSync="pending";
@@ -110,8 +111,8 @@ sealed partial class SocialNotifications {
             MergeLine(item,result);
             return SaveLineSync();
         }
-        if(page==null||page.state!="ready"||page.rows==null||s.cooldown>now)return false;
-        foreach(var item in rows.Where(x=>x.lineSync=="pending"&&x.lineRetry<=now).OrderBy(x=>x.at)){
+        if(page==null||page.state!="ready"||page.rows==null||!InboxRecovery.Reached(now,s.cooldown,60000))return false;
+        foreach(var item in rows.Where(x=>x.lineSync=="pending"&&InboxRecovery.Reached(now,x.lineRetry,120000)).OrderBy(x=>x.at)){
             if(item.ignored!=null||!item.direct||item.lineAttempts>=4||now-item.at>86400000L)
                 return RetryLine(item,"identity",now);
             q=LineThread(item.key,true);

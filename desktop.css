@@ -132,12 +132,30 @@
 .owner-rail>div:not(.agent-shortcuts){flex:1;min-height:8px}
 .owner-rail button{display:flex;align-items:center;justify-content:center;width:40px;height:40px;flex:none;position:relative;border-radius:12px}
 .owner-rail button:hover{background:#ffffff14;color:#fff}
+.owner-rail>button[data-rail]{touch-action:none;user-select:none;cursor:grab}
+.owner-rail>button[data-rail] img{-webkit-user-drag:none}
+.owner-rail.rail-moving{overflow-anchor:none}
+.owner-rail.rail-moving>button.rail-lifted{z-index:2;background:color-mix(in srgb,var(--hub-rail),#fff 17%);box-shadow:0 4px 12px #0005;outline:1px solid #a698ff;color:white}
+@media(prefers-reduced-motion:no-preference){
+ .owner-rail.rail-moving>button[data-rail]:not(.rail-lifted){transition:transform .13s ease-out}
+}
 .owner-rail .here{background:#ffffff1f;color:#fff}
+.owner-rail .custom-mark{display:grid;place-items:center;overflow:hidden;width:30px;height:30px;color:white;border-radius:10px;background:#574c99;font-size:16px;font-weight:650}
+.owner-rail .rail-personal>svg{width:29px;height:29px}
+.owner-rail .page-opened{position:absolute;right:3px;bottom:3px;width:9px;height:9px;background:#7edcc4;border:2px solid var(--hub-rail);border-radius:50%}
 .owner-rail .rail-home img{width:26px;height:26px}
 .owner-rail button>svg{width:21px;height:21px}
 .owner-rail .face{width:30px;height:30px}
 .owner-rail .rail-dot{position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:#f0a35c;box-shadow:0 0 0 2px var(--hub-rail)}
 .owner-rail b{position:absolute;top:-2px;right:-4px;min-width:17px;height:17px;border-radius:9px;background:#dc4d72;color:#fff;font:600 11px/17px system-ui;box-shadow:0 0 0 2px var(--hub-rail)}
+.owner-rail em{display:block;max-width:56px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 10.5px/13px system-ui,"Microsoft JhengHei UI",sans-serif;color:inherit}
+.owner-rail>button:has(>em){flex-direction:column;gap:2px;width:54px;height:46px;border-radius:11px}
+.owner-rail>.rail-home:has(>em) img{width:26px;height:26px}
+.owner-rail>button:has(>em) .page-opened{right:9px;bottom:14px}
+/* With several web pages the sidebar scrolls. Settings stay in view. */
+.owner-rail>.rail-settings{position:sticky;bottom:0;z-index:1;background:var(--hub-rail)}
+.owner-rail>.rail-settings:hover{background:color-mix(in srgb,var(--hub-rail),#fff 10%)}
+#owner-people{position:fixed;inset:0 0 0 var(--rail-width,60px);z-index:8;background:var(--paper);color:var(--ink)}
 .owner-rail:has(~.shell .veil){pointer-events:none}
 .community-surface{position:relative;min-width:0;min-height:0;flex:1;grid-row:1;grid-column:2;background:var(--paper)}
 #community-host{height:100%;display:block}
@@ -511,4 +529,18 @@ html.row-dragging,html.row-dragging *{cursor:grabbing!important;user-select:none
  .arrange .desk-library{left:8px}
  .desk-properties{max-height:92px;min-height:76px}
 }
+
+
+/* Local Nexus preview. Leave the owner's accent and contrast preferences in control. */
+:root{--hub-rail:#1b2036;--hub-rail-text:#d5ddf5}
+:root[data-theme=dark]{--hub-rail:#121522;--hub-rail-text:#bac3df}
+.owner-rail{padding-top:11px;gap:8px}
+.owner-rail .rail-home img{width:32px;height:32px}
+.owner-rail .here:not(.rail-home){background:#8277ff35;color:#f3f4ff}
+.owner-rail .here:not(.rail-home)::before{content:"";position:absolute;inset-block:10px;left:-8px;width:3px;background:#83e8d3;border-radius:2px}
+.owner-rail>button:hover{color:white}
+.hub-frame .return-answer{margin:6px 0;padding:6px 10px;border:1px solid var(--line);border-radius:12px;color:var(--blue);font-size:12px}
+.hub-frame .return-answer svg{width:14px}
+.hub-frame .return-answer:hover{background:var(--light)}
+@media(max-height:670px){.owner-rail{gap:3px}}
 

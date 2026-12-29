@@ -36,6 +36,8 @@ sealed class LineRefreshPlan {
     }
     internal void Reset(){anchor=null;Pending=null;state="waiting";}
     internal bool Due(string frame,DateTime now,out bool checkAll){
+        // The clock was set back: no wait here is longer than half an hour.
+        if(retryAfter-now>TimeSpan.FromMinutes(30))retryAfter=now;
         checkAll=now>=fullDue;
         if(Pending!=null&&frame!=null&&Pending.anchor!=frame)Pending=null;
         if(frame==null||frame!=anchor||now<lastSample||now-lastSample>TimeSpan.FromSeconds(12)){

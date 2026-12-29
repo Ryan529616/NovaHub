@@ -37,7 +37,7 @@ onUnmounted(()=>window.removeEventListener('focus',back))
 <template>
   <form class="welcome" @submit.prevent="first?start():rename()">
     <button v-if="first" type="button" class="text" @click="setEnglish(!english)">{{english?'繁體中文':'English'}}</button>
-    <div v-if="first" class="hello"><img src="/orbit.svg" alt=""><h1>Agent Hub</h1><p>{{tr('看完朋友的來訊，回到剛才的工作。','Catch up with friends. Come back to your work.')}}</p></div>
+    <div v-if="first" class="hello"><img src="/orbit.svg" alt=""><h1>NovaHub</h1><p>{{tr('看完朋友的來訊，回到剛才的工作。','Catch up with friends. Come back to your work.')}}</p></div>
     <label class="name">{{tr('AI 和朋友怎麼稱呼你','Your display name')}}
       <span><input v-model="name" @input="editingName=true" maxlength="24" autocomplete="off" :placeholder="tr('選填','Optional')"><button v-if="!first" class="flat" :disabled="busy||!view||name.trim()===saved">{{tr('儲存','Save')}}</button></span>
     </label>

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "sample.postcard",
+  "name": "Postcard",
+  "kind": "messaging",
+  "runtime": "python",
+  "version": "1.0.0",
+  "description": "離線收發範例，模擬單人對話，訊息只留在這台電腦。",
+  "capabilities": [
+    "sync",
+    "sendText"
+  ]
+}

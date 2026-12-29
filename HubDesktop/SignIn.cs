@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.Core;
 
 // The platform's own sign-in page in a visible window. The owner types; this window only keeps the page on that
 // platform's addresses. The hidden inbox reader uses the same browser folder after the window closes.
-sealed class SocialSignIn : Form {
+sealed partial class SocialSignIn : Form {
     readonly string source;
     readonly Label address=new Label{AutoSize=false,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
     readonly Button done=new Button{Text="完成",Dock=DockStyle.Right,Width=96,FlatStyle=FlatStyle.System};
@@ -32,9 +32,24 @@ sealed class SocialSignIn : Form {
             default:return false;
         }
     }
-    internal SocialSignIn(string name,string title,Icon icon){
+    readonly string reviewUrl;
+    readonly Button copyDraft=new Button{Text="複製草稿",Enabled=false,Width=112,Dock=DockStyle.Right};
+    internal static bool ExactInstagram(string url){
+        return System.Text.RegularExpressions.Regex.IsMatch(url??"",@"\Ahttps://www\.instagram\.com/direct/t/[1-9][0-9]{0,39}/\z");
+    }
+    internal static bool ExactMessenger(string url){
+        return System.Text.RegularExpressions.Regex.IsMatch(url??"",@"\Ahttps://www\.facebook\.com/messages/(?:e2ee/)?t/[1-9][0-9]{0,39}/\z");
+    }
+    internal static bool SameChat(string expected,string actual){
+        return (ExactInstagram(expected)||ExactMessenger(expected))&&(actual==expected||actual==expected.TrimEnd('/'));
+    }
+    internal bool Reviewing {get{return reviewUrl!=null;}}
+    internal SocialSignIn(string name,string title,Icon icon,string review=null,string draft=null,DirectReview session=null){
+        if(review!=null&&(!(name=="instagram"&&ExactInstagram(review)||name=="messenger"&&ExactMessenger(review))||draft==null))
+            throw new ArgumentException("Invalid review destination");
+        reviewUrl=review;
         source=name;
-        Text="登入 "+title+" · Agent Hub";Icon=icon;
+        Text="登入 "+title+" · NovaHub";Icon=icon;
         AutoScaleMode=AutoScaleMode.Dpi;
         Font=new Font("Microsoft JhengHei UI",10);
         var area=Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -43,15 +58,154 @@ sealed class SocialSignIn : Form {
         StartPosition=FormStartPosition.CenterScreen;
         address.Text="在這裡登入，看到訊息列表後按「完成」。";
         bar.Controls.Add(address);bar.Controls.Add(done);
-        Controls.Add(page);Controls.Add(bar);
+        Controls.Add(page);
+        if(Reviewing){
+            Text=title+" · NovaHub";
+            done.Text="返回 Hub";
+            address.Text="正在開啟官方對話…";
+            bar.Controls.Add(copyDraft);
+            address.BringToFront();
+            // The snapshot remains in the native toolbar until a confirmed send or manual copy.
+            var preview=new TextBox{ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
+                Dock=DockStyle.Top,Height=64,Text=draft.Replace("\r\n","\n").Replace("\n","\r\n"),TabStop=false};
+            preview.Visible=draft.Length!=0;
+            copyDraft.Visible=draft.Length!=0;
+            Controls.Add(preview);
+            if(session!=null)SetupReview(session,draft);
+            copyDraft.Click+=delegate{
+                if(!copyDraft.Enabled||controller==null||!SameChat(reviewUrl,controller.CoreWebView2.Source))return;
+                try{Clipboard.SetText(draft);address.Text="已複製。請核對帳號和對象，貼上後自行送出。";}
+                catch(ExternalException){address.Text="剪貼簿忙碌，請稍後再複製。";}
+            };
+        }
+        Controls.Add(bar);
         done.Click+=delegate{Close();};
         page.Resize+=delegate{if(controller!=null)controller.Bounds=new Rectangle(Point.Empty,page.ClientSize);};
         Move+=delegate{if(controller!=null)controller.NotifyParentWindowPositionChanged();};
         FormClosed+=delegate{if(controller!=null){controller.Close();controller=null;}};
-        Shown+=async delegate{
-            try{await Open();}
-            catch(Exception){if(!IsDisposed)address.Text="登入頁打不開，請關掉這個視窗再試一次。";}
+        Shown+=delegate{StartPage();};
+    }
+    // The owner's WebView and the platform WebView have separate parent
+    // windows, browser folders and message bridges. Only their bounds are shared.
+    Form dockOwner;
+    Button resume;
+    Action relayout;
+    bool folded,expanded,opening;
+    internal bool Docked {get{return dockOwner!=null;}}
+    internal string Brand {get{return source=="instagram"?"Instagram":"Messenger";}}
+    internal static Rectangle OwnerArea(Size size,int dpi,bool folded,bool expanded){
+        int width=Math.Max(0,size.Width),height=Math.Max(0,size.Height);
+        if(folded){
+            int top=Math.Min(height,40*dpi/96);
+            return new Rectangle(0,top,width,height-top);
+        }
+        int side=expanded||width<1080*dpi/96?width:Math.Max(620*dpi/96,width*53/100);
+        return new Rectangle(0,0,width-side,height);
+    }
+    internal void DockReview(Form parent,Action layout){
+        if(!Reviewing||reviewSession==null||Docked)throw new InvalidOperationException();
+        TopLevel=false;FormBorderStyle=FormBorderStyle.None;
+        MinimumSize=Size.Empty;
+        AutoScaleMode=AutoScaleMode.None;
+        dockOwner=parent;relayout=layout;
+        if(!SystemInformation.HighContrast){
+            BackColor=parent.BackColor;
+            bool dark=BackColor.GetBrightness()<0.5f;
+            ForeColor=dark?Color.WhiteSmoke:Color.FromArgb(36,40,61);
+            var fill=dark?Color.FromArgb(50,53,76):Color.FromArgb(222,227,247);
+            foreach(var b in new[]{copyDraft,done,submit,import}){
+                b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;
+                b.BackColor=b==submit?Color.FromArgb(89,78,198):fill;
+                b.ForeColor=b==submit?Color.White:ForeColor;
+            }
+            foreach(var edit in Controls.OfType<TextBox>()){
+                edit.BackColor=dark?Color.FromArgb(39,41,57):Color.White;edit.ForeColor=ForeColor;
+                edit.BorderStyle=BorderStyle.FixedSingle;
+            }
+        }
+        string label=Brand+"  ·  "+reviewSession.title;
+        var strip=new Panel{Height=40,BackColor=Color.FromArgb(34,36,51),Dock=DockStyle.Top};
+        var caption=new Label{Text=label,AutoEllipsis=true,Dock=DockStyle.Fill,ForeColor=Color.White,
+            Padding=new Padding(10,0,0,0),TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false};
+        var fold=new Button{Text="收合",Dock=DockStyle.Right,Width=74};
+        var expand=new Button{Text="展開",Dock=DockStyle.Right,Width=74};
+        resume=new Button{Text="繼續核對   ·   "+label,Visible=false,AutoEllipsis=true,UseMnemonic=false};
+        foreach(var b in new[]{resume,fold,expand}){
+            b.BackColor=strip.BackColor;b.ForeColor=Color.White;b.FlatStyle=FlatStyle.Flat;
+            b.FlatAppearance.BorderSize=0;b.Cursor=Cursors.Hand;
+        }
+        strip.Controls.Add(caption);strip.Controls.Add(fold);strip.Controls.Add(expand);
+        Controls.Add(strip);strip.BringToFront();
+        done.Text="關閉對話";
+        fold.Click+=delegate{SuspendApproval();folded=true;relayout();};
+        resume.Click+=delegate{RevealReview();};
+        expand.Click+=delegate{expanded=!expanded;expand.Text=expanded?"並排":"展開";relayout();};
+        parent.Controls.Add(this);
+        parent.Controls.Add(resume);
+        parent.Deactivate+=OwnerLeft;
+        parent.Move+=OwnerMoved;
+        FormClosed+=delegate{
+            parent.Deactivate-=OwnerLeft;parent.Move-=OwnerMoved;
+            resume.Dispose();
         };
+        relayout();
+        // Child forms need not receive a top-level Shown event.
+        BeginInvoke((Action)StartPage);
+    }
+    void OwnerLeft(object sender,EventArgs args){SuspendApproval();}
+    void OwnerMoved(object sender,EventArgs args){if(controller!=null)controller.NotifyParentWindowPositionChanged();}
+    internal void SuspendApproval(){
+        navigation++;
+        if(approve!=null&&approve.Checked){approve.Checked=false;reviewNote.Text="請重新核對帳號、對象和內容。";}
+        if(submit!=null)submit.Enabled=false;
+    }
+    internal void RevealReview(){
+        if(!Docked)return;
+        folded=false;relayout();
+        if(controller!=null&&Visible)controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+    }
+    // While this page is open the hidden reader cannot use the same browser folder, so the source stays unread.
+    // Once it has been folded, minimized or in the tray long enough, it closes itself if nothing on it is unsent.
+    readonly Stopwatch away=new Stopwatch(),asked=new Stopwatch();
+    internal int awayLimit=600000;
+    bool asking;
+    internal bool Paused {get;private set;}
+    internal Action<bool> PauseChanged=on=>{};
+    void SetPaused(bool on){
+        if(Paused==on)return;
+        Paused=on;PauseChanged(on);
+    }
+    internal async void LetGo(){
+        if(!Docked||IsDisposed||asking||!away.IsRunning||away.ElapsedMilliseconds<awayLimit||
+           asked.IsRunning&&asked.ElapsedMilliseconds<60000)return;
+        asking=true;asked.Restart();
+        bool empty=false;
+        try{empty=!busyReview&&!reviewSession.unsettled()&&(controller==null||await Unsent()==false);}
+        catch(Exception){ /* Unknown is not empty. */ }
+        finally{asking=false;}
+        // The owner may have come back while the page was answering.
+        if(IsDisposed||!away.IsRunning||away.ElapsedMilliseconds<awayLimit)return;
+        if(empty&&!busyReview&&!reviewSession.unsettled())Close();
+        else SetPaused(true);
+    }
+    internal Rectangle ArrangeReview(bool active){
+        if(active&&!folded){away.Reset();asked.Reset();SetPaused(false);}
+        else if(!away.IsRunning)away.Start();
+        var size=dockOwner.ClientSize;
+        var owner=OwnerArea(size,dockOwner.DeviceDpi,folded,expanded);
+        if(!active||folded)SuspendApproval();
+        if(folded)resume.Bounds=new Rectangle(0,0,size.Width,owner.Top);
+        else Bounds=new Rectangle(owner.Width,0,size.Width-owner.Width,size.Height);
+        resume.Visible=active&&folded;
+        Visible=active&&!folded;
+        if(controller!=null)controller.IsVisible=Visible;
+        return owner;
+    }
+    async void StartPage(){
+        if(opening||IsDisposed)return;
+        opening=true;
+        try{await Open();}
+        catch(Exception){if(!IsDisposed)address.Text=Reviewing?"對話無法開啟，草稿仍保存在 Hub。":"登入頁打不開，請關掉這個視窗再試一次。";}
     }
     async Task Open(){
         string folder=AppHome.Profile(source);
@@ -66,6 +220,7 @@ sealed class SocialSignIn : Form {
         var made=await env.CreateCoreWebView2ControllerAsync(page.Handle);
         if(IsDisposed){made.Close();return;}
         controller=made;
+        controller.IsVisible=Visible;
         controller.Bounds=new Rectangle(Point.Empty,page.ClientSize);
         var w=controller.CoreWebView2;
         var s=w.Settings;
@@ -74,6 +229,28 @@ sealed class SocialSignIn : Form {
         w.PermissionRequested+=(o,e)=>{e.State=CoreWebView2PermissionState.Deny;};
         w.DownloadStarting+=(o,e)=>{e.Cancel=true;};
         w.LaunchingExternalUriScheme+=(o,e)=>{e.Cancel=true;};
+        if(Reviewing){
+            s.AreDefaultScriptDialogsEnabled=false;
+            w.NotificationReceived+=(o,e)=>e.Handled=true;
+            bool ready=false;
+            Action refresh=()=>{
+                bool same=SameChat(reviewUrl,w.Source);
+                copyDraft.Enabled=ready&&same&&reviewBody!=""&&!used&&reviewSession!=null&&!reviewSession.blocked;
+                SetReviewReady(ready&&same);
+                address.Text=ready&&same?"附件或平台引用請直接使用下方的官方功能。":"尚未核對此頁面的對話，請返回 Hub。";
+            };
+            w.NewWindowRequested+=(o,e)=>{e.Handled=true;};
+            w.NavigationStarting+=(o,e)=>{
+                ready=copyDraft.Enabled=false;SetReviewReady(false);
+                if(!SameChat(reviewUrl,e.Uri)){e.Cancel=true;address.Text="已擋下其他頁面。請返回 Hub 重新核對。";}
+                else address.Text="正在開啟官方對話…";
+            };
+            w.SourceChanged+=(o,e)=>{if(!SameChat(reviewUrl,w.Source))ready=false;refresh();};
+            w.NavigationCompleted+=(o,e)=>{ready=e.IsSuccess&&e.HttpStatusCode>=200&&e.HttpStatusCode<300;refresh();};
+            w.Navigate(reviewUrl);
+            if(Visible)controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+            return;
+        }
         w.NewWindowRequested+=(o,e)=>{e.Handled=true;if(Allowed(source,e.Uri))w.Navigate(e.Uri);};
         w.NavigationStarting+=(o,e)=>{
             if(Allowed(source,e.Uri))return;
@@ -100,7 +277,7 @@ sealed class LinePairing : Form {
     bool closing;
     internal bool Paired;
     internal LinePairing(Icon icon){
-        Text="連結 LINE · Agent Hub";Icon=icon;
+        Text="連結 LINE · NovaHub";Icon=icon;
         AutoScaleMode=AutoScaleMode.Dpi;
         Font=new Font("Microsoft JhengHei UI",10);
         BackColor=Color.White;ForeColor=Color.FromArgb(34,43,70);

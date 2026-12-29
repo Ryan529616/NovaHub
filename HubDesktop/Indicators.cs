@@ -49,11 +49,11 @@ sealed class Indicators : IDisposable {
     internal Indicators(Form form,Action open,Action retry,Action exit,Action<string> visit){
         window=form;
         var menu=new ContextMenuStrip();
-        menu.Items.Add("開啟 Agent Hub",null,(s,e)=>open());
+        menu.Items.Add("開啟 NovaHub",null,(s,e)=>open());
         menu.Items.Add("重新連線",null,(s,e)=>retry());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("結束 Agent Hub",null,(s,e)=>exit());
-        tray=new NotifyIcon {Icon=window.Icon,Text="Agent Hub · 連線中",ContextMenuStrip=menu,Visible=true};
+        menu.Items.Add("結束 NovaHub",null,(s,e)=>exit());
+        tray=new NotifyIcon {Icon=window.Icon,Text="NovaHub · 連線中",ContextMenuStrip=menu,Visible=true};
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)open();};
         // Windows can deliver this from the action centre, long after the tip closed.
         tray.BalloonTipClicked+=(s,e)=>visit(lastTip);
@@ -76,7 +76,21 @@ sealed class Indicators : IDisposable {
     readonly System.Diagnostics.Stopwatch activeTip=new System.Diagnostics.Stopwatch();
     readonly Queue<string> waitingTips=new Queue<string>();
     string currentTip,lastTip;
+    bool quiet;
+    internal bool Quiet {set{quiet=value;if(value){waitingTips.Clear();Blink(false);}}}
+    readonly System.Diagnostics.Stopwatch lastPriority=new System.Diagnostics.Stopwatch();
+    internal void Priority(){
+        if(lastPriority.IsRunning&&lastPriority.ElapsedMilliseconds<15000)return;
+        lastPriority.Restart();Generic("常用聯絡人有新訊息 · New message from a favorite");
+    }
+    internal void Reminder(){Generic("有待處理事項到期 · Reminder due");}
+    void Generic(string body){
+        lastTip=null;
+        try{tray.ShowBalloonTip(4500,"NovaHub",body,ToolTipIcon.None);}
+        catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+    }
     internal void Signal(string source,int count){
+        if(quiet)return;
         if(count<1||Foreground||source!="line"&&source!="messenger"&&source!="instagram")return;
         bool line=source=="line";
         var elapsed=line?lineTip:source=="instagram"?instagramTip:messengerTip;
@@ -91,7 +105,7 @@ sealed class Indicators : IDisposable {
         if(line)LineTipRequests++;else if(source=="instagram")InstagramTipRequests++;else MessengerTipRequests++;
         try{
             // Never include contact names, avatars or message text on the lock screen.
-            tray.ShowBalloonTip(5000,"Agent Hub",(line?"LINE":source=="instagram"?"Instagram":"Messenger")+" 有 "+count+" 則未讀通知",ToolTipIcon.None);
+            tray.ShowBalloonTip(5000,"NovaHub",(line?"LINE":source=="instagram"?"Instagram":"Messenger")+" 有 "+count+" 則未讀通知",ToolTipIcon.None);
             elapsed.Restart();
         }catch(InvalidOperationException){TipFailed(source);}catch(System.ComponentModel.Win32Exception){TipFailed(source);}
     }
@@ -121,19 +135,27 @@ sealed class Indicators : IDisposable {
             finally{DestroyIcon(h);}
         }
     }
+    // A source that cannot be read while its folded official chat still holds something unsent.
+    internal string Paused=null;
+    // Windows allows 63 characters.
+    internal static string Tip(int count,string status,string paused){
+        string text="NovaHub · "+(status=="ready"?(count>0?count+" 則未讀與待處理":"沒有新訊息"):status=="down"?"連線中斷":"連線中")+
+            (paused==null?"":" · "+paused+" 已暫停同步");
+        return text.Length>63?text.Substring(0,62)+"…":text;
+    }
     internal void Update(int count,string status,bool flash=true){
         bool isNew=unread>=0 && count>unread;
-        tray.Text="Agent Hub · "+(status=="ready"?(count>0?count+" 則未讀與待處理":"沒有新訊息"):status=="down"?"連線中斷":"連線中");
+        tray.Text=Tip(count,status,Paused);
         if(count!=unread){
             var old=number;
             number=count>0?DrawNumber(count):null;
             tray.Icon=number??window.Icon;
             if(old!=null)old.Dispose();
             unread=count;
-            window.Text=count>0?"("+count+") Agent Hub":"Agent Hub";
+            window.Text=count>0?"("+count+") NovaHub":"NovaHub";
             Overlay();
             if(count==0)Blink(false);
-            else if(flash&&isNew&&window.Visible&&GetForegroundWindow()!=window.Handle)Blink(true);
+            else if(!quiet&&flash&&isNew&&window.Visible&&GetForegroundWindow()!=window.Handle)Blink(true);
         }
     }
     internal void Blink(bool start){

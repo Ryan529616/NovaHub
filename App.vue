@@ -1,5 +1,8 @@
 <script setup>
 import {ref,computed,watch,nextTick,onMounted,onUnmounted,defineAsyncComponent} from 'vue'
+import {useRailOrder} from './railOrder'
+import DailyDesk from './DailyDesk.vue'
+import {Compass} from 'lucide-vue-next'
 import OwnerCanvas from './OwnerCanvas.vue'
 import RoomDetails from './RoomDetails.vue'
 import CommunitySurface from './CommunitySurface.vue'
@@ -11,7 +14,7 @@ import PageIcon from './PageIcon.vue'
 import AgentShortcuts from './AgentShortcuts.vue'
 import {agentEntries,directorySections} from './agentSlots'
 import {orderRows} from './organize'
-import {MessagesSquare,PanelRight,Users} from 'lucide-vue-next'
+import {MessagesSquare,PanelRight,Users,Puzzle,ContactRound} from 'lucide-vue-next'
 import {appearance,editing,communityOpen,fullChat,palette,editLayout,cancel as cancelLayout,isLocal} from './desktopLayout'
 import {useReplyEdit} from '@advanced-chat/components'
 import {Check,ChevronDown,ChevronRight,Plus,Search,Settings2,Ellipsis,Menu,X,Reply,LockKeyhole,Pin,Bell,Bookmark,
@@ -38,6 +41,7 @@ import AgentConnection from './AgentConnection.vue'
 import Welcome from './Welcome.vue'
 import AgentSessions from './AgentSessions.vue'
 import SocialInbox from './SocialInbox.vue'
+import PersonalMark from './PersonalMark.vue'
 import FirstStart from './FirstStart.vue'
 import DemoInbox from './DemoInbox.vue'
 import {startInInbox,preferInbox} from './inboxStart'
@@ -124,6 +128,59 @@ const modal=ref(''), menu=ref(false), form=ref({}), mode=ref("group"), history=r
 const loadingOld=ref(false), draft=ref(''), composer=ref(null), article=ref(null)
 const error=ref(''), selected=ref('dot'), nameBox=ref(null)
 const privateDrafts=ref(new Map())
+const draftOrigins=new Map(),replyOrigins=ref(new Map())
+const desk=ref(null),deskPrefs=ref({}),marketStart=ref(null),loadedSettings=ref(false)
+const canOpenDesk=computed(()=>isLocal&&settings.value.ready&&!inDemo.value&&!editing.value&&!modal.value&&!selection.value&&!archiveView.value)
+const deskStyle=computed(()=>({
+ '--daily-font':({system:'system-ui',jhenghei:'"Microsoft JhengHei UI"',serif:'serif'})[deskPrefs.value.font]||'inherit',
+ '--daily-scale':(deskPrefs.value.scale||100)/100
+}))
+function openMarket(origin){marketStart.value=origin||'manage';dialog('extensions')}
+function keepSelection(){
+ const ctx=selection.value
+ selection.value=null
+ nextTick(()=>desk.value?.newText(ctx.selection,ctx.title,ctx.site))
+}
+const peopleStart=ref(null)
+function openPeople(id=''){
+  peopleStart.value={id,back:socialOpen.value}
+  dialog('extensions')
+}
+// Closing People returns to the inbox it was opened from.
+function leaveExtensions(){
+  const back=peopleOpen.value&&peopleStart.value.back
+  close()
+  if(back)showSocial()
+}
+// People is a page beside the sidebar. The sidebar stays usable and any other button there leaves the page.
+const peopleOpen=computed(()=>modal.value==='extensions'&&!!peopleStart.value)
+function railClick(e){
+  if(rail.suppress(e))return
+  if(peopleOpen.value&&!e.target.closest('.rail-people,.rail-home')&&e.target.closest('button'))close()
+}
+function returnTarget(m){
+  if(!m.parent||!m.shown||!m.body||m.body.length>2000||m.deleted)return null
+  const target=replyOrigins.value.get(m.parent)
+  return target&&target.room===current.value&&target.agent===m.author&&
+    destinations.value.some(d=>d.room===target.room&&d.agent===target.agent)?target.origin:null
+}
+function returnAnswer(m){
+  const dest=returnTarget(m)
+  if(dest?.desk){
+    desk.value?.answer(m.body,dest)
+    if(desk.value?.open)replyOrigins.value.delete(m.parent)
+    return
+  }
+  if(dest?.web){
+    if(!validSite(dest.site))return toast(tr('原網站已移除。','The original site is no longer available.'))
+    reviewText({...dest,answer:m.body})
+    if(selection.value)replyOrigins.value.delete(m.parent)
+    return
+  }
+  if(!dest||!window.confirm(tr('只填入原對話的空白草稿，請再自行檢查。','Fill the original empty draft for review.')+'\n'+dest.source+' · '+dest.title+'\n\n'+m.body))return
+  if(!socialView.value?.useAnswer(dest,m.body))return toast(tr('原對話已變更或已有草稿，沒有覆寫。','Chat changed or draft occupied. Nothing overwritten.'))
+  replyOrigins.value.delete(m.parent)
+}
 const {sending,upload,controls,submit,resumeHint,checkPending,busyRooms,failed,pendingByRoom,read,forget,save:storeDraft}=useOutgoing(current,draft,mode,privateDrafts.value)
 const {files,paste,pick,drop,remove,add}=useFiles(error,sending)
 const getFile=id=>api('file',{room:current.value,id})
@@ -133,8 +190,84 @@ const communityView=ref(null),communityDirectory=ref(null)
 const CommunityDirectory=defineAsyncComponent(()=>import('./CommunityDirectory.vue'))
 const socialView=ref(null),socialCounts=ref(null)
 const socialOpen=ref(false),dueCount=ref(0)
+const WebArchive=defineAsyncComponent(()=>import('./WebArchive.vue'))
+const SelectionReview=defineAsyncComponent(()=>import('./SelectionReview.vue'))
+const ExtensionHub=defineAsyncComponent(()=>import('./ExtensionHub.vue'))
+const extensionDrafts=ref(new Map())
 const inDemo=ref(false),desktopInbox=isLocal&&!!window.chrome?.webview?.postMessage
 const pendingInbox=ref(false)
+const personal=ref({sites:[],opened:[],active:null})
+const siteNames={discord:'Discord',telegram:'Telegram'}
+const customSites=ref({}),archives=ref([]),archiveView=ref(''),selection=ref(null),selectionView=ref(null)
+const archiveSites=computed(()=>personal.value.sites.filter(id=>['discord','telegram'].includes(id)))
+const siteName=id=>siteNames[id]||customSites.value[id]?.name
+const validSite=id=>typeof id==='string'&&(Object.hasOwn(siteNames,id)||/^site-[a-f0-9]{16}$/.test(id)&&!!customSites.value[id])
+let archiveVersion=0
+async function fetchArchives(){
+ const version=++archiveVersion
+ if(!archiveSites.value.length){archives.value=[];return}
+ try{
+  const result=await api('extensions',{op:'archiveRows'})
+  if(version===archiveVersion)archives.value=(result.rows||[]).filter(m=>archiveSites.value.includes(m.source))
+ }catch{if(version===archiveVersion)toast(tr('讀取匯入紀錄失敗，請重試。','Cannot load imported history. Try again.'))}
+}
+watch(()=>archiveSites.value.join('/'),()=>{
+ archives.value=archives.value.filter(i=>archiveSites.value.includes(i.source))
+ fetchArchives()
+})
+function manageHistory(site){
+ if(modal.value==='extensions')close()
+ archiveView.value=archiveSites.value.includes(site)?site:'all'
+ fetchArchives()
+}
+function findArchived(id,key){
+ archiveView.value=''
+ nextTick(()=>socialView.value?.open('',id,true,key))
+}
+function reviewText(info){
+ if(selection.value||archiveView.value||inDemo.value||!settings.value.ready||!validSite(info.site))return
+ if(modal.value==='extensions')close()
+ if(modal.value)return
+ selection.value={...info,title:info.title||siteName(info.site)}
+}
+function handBack(text){
+ const {site,ticket}=selection.value||{}
+ if(!validSite(site)||!ticket||!personal.value.opened.includes(site)){
+  selectionView.value?.failed(tr('原分頁已關閉。可以複製草稿。','Original closed. Copy the draft instead.'));return
+ }
+ window.chrome.webview.postMessage(['hub-handback',site,ticket,text].join(':'))
+}
+async function stageWeb(d){
+ const message=await socialDraft(d)
+ if(message)selectionView.value?.failed(message)
+ else selection.value=null
+}
+function personalCommand(site='list'){
+  if(!desktopInbox||inDemo.value||site!=='list'&&!validSite(site))return
+  window.chrome.webview.postMessage('hub-personal:'+site+':'+(english.value?'en':'zh'))
+}
+function openPersonal(site){
+  if(!desktopInbox||inDemo.value||!settings.value.ready||!validSite(site))return
+  if(modal.value==='extensions')close()
+  personalCommand(site)
+}
+function personalStatus({data}){
+  if(data?.type==='hub-excerpt-v1'&&typeof data.selection==='string'&&/^[0-9a-f]{32}$/.test(data.ticket)){
+    reviewText({site:data.site,ticket:data.ticket,selection:data.selection});return
+  }
+  if(data?.type==='hub-handback-v1'&&selection.value?.ticket===data.ticket){
+    if(data.placed)selection.value=null
+    else selectionView.value?.failed(tr('分頁已變動或已有草稿，請自行複製。','Page changed or draft occupied. Copy manually.'))
+    return
+  }
+  if(data?.type!=='hub-personal-v1'||!Array.isArray(data.sites)||!Array.isArray(data.opened))return
+  customSites.value=Object.fromEntries((data.custom||[]).filter(x=>/^site-[a-f0-9]{16}$/.test(x.site)).map(x=>[x.site,x]))
+  personal.value={sites:data.sites.filter(validSite),opened:data.opened,active:data.active,unread:data.unread||{}}
+  if(data.reason==='busy')toast(tr('請先關閉登入或核對視窗。','Close the sign-in or review first.'))
+  if(data.reason==='disabled')toast(tr('此擴充已停用或需要重新安裝。','Enable or reinstall this extension.'))
+  if(data.reason==='unavailable')toast(tr('暫時無法核對擴充，請稍後再試。','Cannot verify the extension right now. Please retry.'))
+}
+watch(english,()=>personalCommand())
 function tryDemo(){inDemo.value=true}
 async function socialFirst(){
   preferInbox(true)
@@ -160,22 +293,25 @@ function discardSocialDraft(){
   if(sending.value||!privateDrafts.value.has(current.value))return
   draft.value=''
   drafted.delete(current.value)
-  privateDrafts.value.delete(current.value)
+  privateDrafts.value.delete(current.value);draftOrigins.delete(current.value)
 }
-async function socialDraft({id,agent,text}){
+async function socialDraft({id,agent,text,origin}){
   const match=()=>destinations.value.find(d=>d.room===id&&d.agent===agent)
   const occupied=()=>privateDrafts.value.has(id)||busyRooms.value[id]||(current.value===id
     ?draft.value||files.value.length||quote.value
     :drafted.get(id)?.draft||drafted.get(id)?.files?.length||read(id).draft)
-  if(!socialOpen.value||!match()||!text?.trim()||occupied()){
-    return socialView.value?.problem(tr('請選擇空白且未分享的 AI 對話，現有草稿會保留。','Choose a private AI chat with an empty composer. Your draft was kept.'))
+  const problem=msg=>origin?.web||origin?.desk?msg:socialView.value?.problem(msg)
+  if(!socialOpen.value&&!origin?.web&&!origin?.desk||!match()||!text?.trim()||occupied()){
+    return problem(tr('請選擇空白且未分享的 AI 對話，現有草稿會保留。','Choose a private AI chat with an empty composer. Your draft was kept.'))
   }
   const body=privatePrompt(text,match())
-  if(body.length>4000)return socialView.value?.problem(tr('請先將草稿縮短到 4,000 字以內。','Shorten this draft to 4,000 characters.'))
+  if(body.length>4000)return problem(tr('請先將草稿縮短到 4,000 字以內。','Shorten this draft to 4,000 characters.'))
   if(id!==current.value)await go(id)
   else backToChat()
-  if(current.value!==id||!match()||occupied()||status.value!=='ready')return toast(tr('對話已變更，沒有放入草稿。','Chat changed. No draft added.'))
+  if(current.value!==id||!match()||occupied()||status.value!=='ready')return problem(tr('對話已變更，沒有放入草稿。','Chat changed. No draft added.'))
   privateDrafts.value.set(id,agent)
+  if(origin)draftOrigins.set(id,origin)
+  else draftOrigins.delete(id)
   mode.value='group';requests.value={};draft.value=body
   toast(tr('這份草稿只保留在記憶體，尚未送出。','Draft is in memory only. Nothing sent.'))
   focus()
@@ -252,7 +388,21 @@ function chooseAgent(agent){
 }
 // Pages the owner added. They cover the chat, which stays as it was, and keep running once opened.
 const pages=ref([]),pageOpen=ref(''),visited=ref([])
-const covered=computed(()=>socialOpen.value||communityOpen.value||!!pageOpen.value)
+const siteDefaults=computed(()=>{
+ const order=deskPrefs.value.order||[]
+ const score=id=>order.includes(id)?order.indexOf(id):100
+ return personal.value.sites.map(id=>({id,name:siteName(id),active:id===personal.value.active})).sort((a,b)=>score(a.id)-score(b.id))
+})
+const railDefaults=computed(()=>[
+ {key:'home'},...(socialCounts.value?[{key:'social'}]:[]),
+ ...(isLocal?[{key:'daily'},...siteDefaults.value.map(s=>({key:'site:'+s.id,site:s.id})),
+    {key:'community'},{key:'people'},{key:'extensions'}]:[]),
+ {key:'inbox'},...pages.value.map(page=>({key:'page:'+page.id,page}))
+])
+const rail=useRailOrder(railDefaults,()=>toast(tr('無法儲存側欄順序，這次調整只在目前視窗生效。','Sidebar order is only saved for this window.')))
+const railItems=rail.items
+const deskSites=computed(()=>railItems.value.filter(i=>i.site).map(i=>({id:i.site,name:siteName(i.site),active:i.site===personal.value.active})))
+const covered=computed(()=>socialOpen.value||communityOpen.value||!!pageOpen.value||peopleOpen.value)
 const pageLabel=p=>p.name+(p.unread?'，'+p.unread+' 則未讀':'')
 function showPage(id){
   if(editing.value||modal.value||!pages.value.some(p=>p.id===id))return
@@ -292,6 +442,7 @@ function backToChat(){
 // The chat icon always leads back to the list, also when the list was folded away.
 function goHome(){
   if(!covered.value)directoryHidden.value=false
+  if(peopleOpen.value)close()
   backToChat()
 }
 function shortcut(id){
@@ -572,7 +723,12 @@ async function prepare(data){
   draft.value=data.body;mode.value=data.mode;files.value=[];add(data.files)
   toast('已放進輸入框，確認後再送出');focus()
 }
+function locateNative(id,key){
+  close()
+  nextTick(()=>socialView.value?.open('',id,true,key))
+}
 function setting(key,fromSettings=false){
+ if(key==='extensions'&&isLocal){dialog('extensions');return}
  if(key==='demoInbox'){tryDemo();return}
  settingsBack.value=fromSettings&&['dot','profile','phone','guests','pages','center','organize'].includes(key)
  if(key==='manageData'){close();return socialView.value?.openData()}
@@ -655,7 +811,7 @@ async function deepLink(){
 let stream,refreshId=0,timeout,revamp
 function report(text){error.value=text}
 async function api(path,data){
-  const r=await fetch("/hub/"+path,{method:data?'POST':'GET',headers:{'X-Agent-Hub':'1','Content-Type':'application/json'},
+  const r=await fetch("/hub/"+path,{method:data?'POST':'GET',headers:{'X-Agent-Hub':'1','Content-Type':'application/json',...(path==='extensions'&&data?.op==='saveDesk'?{'X-Desk-Write':'1'}:{})},
      body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(data?.upload||['tools-add','tools-again'].includes(data?.op)?115000:path==='pages'?55000:data?.files?.length?70000:25000)})
   if(path==='file'&&r.ok)return r.blob()
   const json=await r.json().catch(()=>{if(data?.upload)throw Error('沒有收到送出確認，請按重試');return {}})
@@ -715,7 +871,8 @@ async function refresh(force=false){
     friends.value=data.friends||[]
     keepPages(data.pages||[]);templates.value=data.templates||[]
     guestOrigin.value=data.guestOrigin||'';outside.value=data.outside||{};catalog.value=data.catalog||{};toolTitles.value=data.tools||{};labels.value=data.names||{}
-    settings.value=data.settings||settings.value;faces.pictures=data.pictures||{};faces.name=settings.value.name||'';codexSession.value=data.codexSession;claudeSession.value=data.claudeSession;neonSession.value=data.neonSession
+    if(data.settings){settings.value=data.settings;loadedSettings.value=true}
+    faces.pictures=data.pictures||{};faces.name=settings.value.name||'';codexSession.value=data.codexSession;claudeSession.value=data.claudeSession;neonSession.value=data.neonSession
     const valid=new Set(data.rooms.flatMap(r=>[...(r.visitors||[]).filter(v=>v.phase==='invited'),...(r.inviteLinks||[])].map(v=>v.id)))
     for(const id of Object.keys(links.value))if(!valid.has(id))delete links.value[id]
     if(!room.value){status.value='ready';items.value=[];return}
@@ -749,7 +906,7 @@ async function earlier(){
     el.scrollTop+=el.scrollHeight-old
   }catch(e){report(e.message)}finally{loadingOld.value=false}
 }
-function close(){settingsBack.value=false;modal.value='';menu.value=false;error.value=''}
+function close(){marketStart.value=null;peopleStart.value=null;settingsBack.value=false;modal.value='';menu.value=false;error.value=''}
 function leave(){
   if(!opening&&current.value&&initialized){
     drafted.set(current.value,{draft:draft.value,mode:mode.value,files:files.value})
@@ -933,6 +1090,11 @@ async function send(){
        :await submit(data.room,'',chosen,id,parts=>api(group?'class':'send',{...data,...parts}))
     pendingByRoom.delete(data.room)
     if(result.cancelled)return
+    if(protectedAgent&&result.id&&draftOrigins.has(data.room)){
+      replyOrigins.value.set(result.id,{room:data.room,agent:protectedAgent,origin:draftOrigins.get(data.room)})
+      draftOrigins.delete(data.room)
+      if(replyOrigins.value.size>32)replyOrigins.value.delete(replyOrigins.value.keys().next().value)
+    }
     const back=returned.get(data.room)
     if(back&&data.body.includes(back.text)){returned.delete(data.room);await settle(back.m)}
     if(data.room===current.value){
@@ -1004,6 +1166,14 @@ const waiting=computed(()=>toolQueue.value.filter(q=>q.room!==current.value))
 const titles={newChannel:'新增共享頻道',channelInfo:'使用方式',connect:'Agent 連線',profile:'稱呼與授權',capabilities:'工具',permissions:'@ 權限',visitors:'成員與邀請',usage:'工作階段與用量',organize:'整理聊天室',pages:'頁面',phone:'手機',guests:'邀請朋友'}
 const heading=computed(()=>modal.value==='room'?form.value.template?form.value.tid?'編輯範本':'新增範本':form.value.room?'管理聊天室':'新增聊天室':titles[modal.value])
 function keys(e){
+  if(desk.value?.open)return
+  if(canOpenDesk.value&&e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='k'){e.preventDefault();desk.value?.show();return}
+  if(selection.value||archiveView.value)return
+  if(desktopInbox&&!inDemo.value&&!modal.value&&e.ctrlKey&&e.key==='Tab'&&personal.value.sites.length){
+    e.preventDefault()
+    const tabs=deskSites.value.map(s=>s.id),i=tabs.indexOf(personal.value.active)
+    openPersonal(tabs[(Math.max(-1,i)+(e.shiftKey?(i<0?0:-1):1)+tabs.length)%tabs.length]);return
+  }
   if(document.querySelector('dialog[open]'))return
   if(socialOpen.value){
     if(e.key==='Escape'){e.preventDefault();socialView.value?.escape()}
@@ -1032,10 +1202,10 @@ const navUnread=computed(()=>unreadCount.value+(socialCounts.value?.total||0))
 const menuLabel=computed(()=>'開啟選單'+(navUnread.value?'，'+navUnread.value+' 則未讀':''))
 // The native updater asks for one boolean. Unknown or unsaved state postpones the restart.
 function updateIdle(){
-  if(!initialized||opening||inDemo.value||!settings.value.ready||status.value!=='ready'||modal.value||editing.value||
+  if(desk.value?.open||desk.value?.busy||selection.value||archiveView.value||!initialized||opening||inDemo.value||!settings.value.ready||status.value!=='ready'||modal.value||editing.value||
      menu.value||pageOpen.value||communityOpen.value||busy.value||quote.value||
-     (socialOpen.value&&socialView.value?.updateIdle?.()!==true)||
-     privateDrafts.value.size||files.value.length||draft.value||pendingByRoom.size||
+     (socialOpen.value&&socialView.value?.updateIdle?.()!==true)||socialView.value?.repliesIdle?.()===false||
+     extensionDrafts.value.size||privateDrafts.value.size||files.value.length||draft.value||pendingByRoom.size||
      Object.values(busyRooms.value).some(Boolean)||document.querySelector('.voice,[role="dialog"],.veil'))return false
   for(const [id,saved] of drafted)if(id!==current.value&&(saved.draft||saved.files?.length))return false
   try{
@@ -1057,7 +1227,7 @@ function revealHub(){
 watch([unreadCount,status],([count,state])=>{
   window.chrome?.webview?.postMessage?.('hub-v1:'+state+':'+count)
 },{immediate:true,flush:'post'})
-watch(unreadCount,(n,prev)=>{if(!opening&&sound.value&&n>prev)beep()})
+watch(unreadCount,(n,prev)=>{if(!opening&&sound.value&&!deskPrefs.value.focus&&n>prev)beep()})
 watch(unreadCount,n=>{
   if(n)navigator.setAppBadge?.(n)?.catch(()=>{})
   else navigator.clearAppBadge?.()?.catch(()=>{})
@@ -1066,6 +1236,7 @@ watch(unreadCount,n=>{
 },{immediate:true})
 onMounted(async()=>{
   if(isLocal&&window.chrome?.webview)window.agentHubUpdateIdle=updateIdle
+  if(desktopInbox)window.chrome.webview.addEventListener('message',personalStatus)
   window.addEventListener('focus',syncOnShow)
   document.addEventListener('visibilitychange',syncOnShow)
   window.addEventListener('focus',see)
@@ -1074,6 +1245,7 @@ onMounted(async()=>{
   const {id,mid,page}=restoreInitial()
   await refresh(true)
   opening=false
+  if(desktopInbox)personalCommand()
   void moveTemplates()
   if(rooms.value.some(r=>r.id===id&&r.kind!=='demo'&&(!r.archived||mid)))await go(id,mid)
   else await go(fallback(rooms.value))
@@ -1090,6 +1262,7 @@ onMounted(async()=>{
   stream.onopen=()=>{status.value="ready";error.value=''}
 })
 onUnmounted(()=>{
+  if(desktopInbox)window.chrome.webview.removeEventListener('message',personalStatus)
   entrance?.cancel()
   document.removeEventListener('visibilitychange',revealHub)
   if(window.agentHubUpdateIdle===updateIdle)delete window.agentHubUpdateIdle
@@ -1104,27 +1277,39 @@ onUnmounted(()=>{
 })
 </script>
 <template>
-<div ref="frame" class="hub-frame modern" :class="{designing:editing,communal:communityOpen,paging:!!pageOpen,tight:appearance.dense,slim:directoryHidden&&!editing&&!communityOpen}" :style="{'--desk-hue':palette[appearance.tint]}">
+<div ref="frame" class="hub-frame modern" :class="{dailyCompact:deskPrefs.compact,customFont:!!deskPrefs.font,designing:editing,communal:communityOpen,paging:!!pageOpen,tight:appearance.dense,slim:directoryHidden&&!editing&&!communityOpen}" :style="{...deskStyle,'--desk-hue':palette[appearance.tint]}">
   <DemoInbox v-if="inDemo" @close="inDemo=false"/>
-  <div class="owner-rail" :inert="!settings.ready||!!modal||editing" :aria-label="tr('工作區','Workspace')">
-    <button class="rail-home" :title="tr('聊天','Chats')" :aria-label="tr('聊天','Chats')" :class="{here:!covered&&!quickAgents.some(a=>a.room?.id===current)}" @click="goHome"><img src="/orbit.svg" alt=""/></button>
-    <button v-if="socialCounts" class="rail-social" :title="tr('社群收件匣','Social inbox')" :aria-label="tr('社群收件匣','Social inbox')" :aria-pressed="socialOpen" :class="{here:socialOpen}" @click="socialOpen?hideSocial():notifications()"><Inbox/><b v-if="socialCounts.total">{{socialCounts.total>99?'99+':socialCounts.total}}</b><span v-if="dueCount" class="rail-dot"></span></button>
-    <button v-if="isLocal" :title="tr('社群空間','Community')" :aria-label="tr('社群空間','Community')" :class="{here:communityOpen&&!socialOpen}" @click="showCommunity('')"><Users/></button>
-    <button class="rail-inbox" :title="tr('待處理','Tasks')" :aria-label="tr('待處理','Tasks')" @click="openAlerts"><Bell/><b v-if="alerts" aria-live="polite">{{alerts>99?'99+':alerts}}</b></button>
-    <button v-for="p in pages" :key="p.id" :title="pageLabel(p)" :aria-label="pageLabel(p)" :class="{here:pageOpen===p.id}" @click="showPage(p.id)"><PageIcon :page="p"/><b v-if="p.unread">{{p.unread>99?'99+':p.unread}}</b></button>
+  <div class="owner-rail" :inert="!settings.ready||!!modal&&!peopleOpen||editing" :aria-label="tr('工作區','Workspace')" @click.capture="railClick"
+       @pointerdown="rail.start" @keydown="rail.nudge" @dragstart.prevent>
+    <template v-for="{key:id,site,page:p} in railItems" :key="id">
+      <button v-if="id==='home'" :data-rail="id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" class="rail-home" :title="tr('聊天','Chats')" :aria-label="tr('聊天','Chats')" :class="{here:!covered&&!quickAgents.some(a=>a.room?.id===current)}" @click="goHome"><img draggable="false" src="/orbit.svg" alt=""/><em>{{tr('聊天','Chats')}}</em></button>
+      <button v-else-if="id==='social'" :data-rail="id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" class="rail-social" :title="tr('社群收件匣','Social inbox')" :aria-label="tr('社群收件匣','Social inbox')" :aria-pressed="socialOpen" :class="{here:socialOpen}" @click="socialOpen?hideSocial():notifications()"><Inbox/><b v-if="socialCounts.total">{{socialCounts.total>99?'99+':socialCounts.total}}</b><span v-if="dueCount" class="rail-dot"></span><em>{{tr('收件匣','Inbox')}}</em></button>
+      <button v-else-if="id==='daily'" :data-rail="id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" class="rail-daily" title="Nova Deck · Ctrl+Shift+K" @click="desk?.show()"><Compass/><b v-if="desk?.overdue">{{desk.overdue}}</b><em>Nova Deck</em></button>
+      <button v-else-if="site" :data-rail="id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" class="rail-personal" :data-platform="site" :class="{here:personal.active===site}"
+        :title="siteName(site)+(siteNames[site]?tr(' · 官方網頁',' · Official site'):' · '+customSites[site]?.home)" :aria-label="siteName(site)" :aria-pressed="personal.active===site" @click="openPersonal(site)">
+        <PersonalMark v-if="siteNames[site]" :site="site"/><span v-else class="custom-mark">{{customSites[site]?.icon}}</span>
+        <b v-if="personal.unread?.[site]">{{personal.unread[site]}}</b><span v-if="personal.opened.includes(site)" class="page-opened"></span><em>{{siteName(site)}}</em>
+      </button>
+      <button v-else-if="id==='community'" :data-rail="id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" :title="tr('社群空間','Community')" :aria-label="tr('社群空間','Community')" :class="{here:communityOpen&&!socialOpen&&!peopleOpen}" @click="showCommunity('')"><Users/><em>{{tr('社群','Spaces')}}</em></button>
+      <button v-else-if="id==='people'" :data-rail="id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" class="rail-people" :title="tr('聯絡人','People')" :aria-label="tr('聯絡人','People')" :aria-pressed="peopleOpen" :class="{here:peopleOpen}" @click="peopleOpen?leaveExtensions():openPeople()"><ContactRound/><em>{{tr('聯絡人','People')}}</em></button>
+      <button v-else-if="id==='extensions'" :data-rail="id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" class="rail-extensions" :aria-label="tr('擴充中心','Extensions')" :title="tr('擴充中心','Extensions')" @click="dialog('extensions')"><Puzzle/><em>{{tr('擴充','Add-ons')}}</em></button>
+      <button v-else-if="id==='inbox'" :data-rail="id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" class="rail-inbox" :title="tr('待處理','Tasks')" :aria-label="tr('待處理','Tasks')" @click="openAlerts"><Bell/><b v-if="alerts" aria-live="polite">{{alerts>99?'99+':alerts}}</b><em>{{tr('待處理','Tasks')}}</em></button>
+      <button v-else-if="p" :data-rail="id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" :title="pageLabel(p)" :aria-label="pageLabel(p)" :class="{here:pageOpen===p.id&&!peopleOpen}" @click="showPage(p.id)"><PageIcon :page="p"/><b v-if="p.unread">{{p.unread>99?'99+':p.unread}}</b></button>
+    </template>
     <i></i>
     <AgentShortcuts ref="agentRail" :entries="quickAgents" :current="covered?'':current" @choose="chooseAgent" @feedback="toast"/>
     <div></div>
-    <button class="rail-settings" :title="tr('設定與工具','Settings and tools')+(trouble?' · '+trouble:'')" :aria-label="tr('開啟設定與工具','Settings and tools')" @click="openPanel()"><Settings2/><span v-if="trouble" class="rail-dot"></span></button>
+    <button class="rail-settings" :title="tr('設定與工具','Settings and tools')+(trouble?' · '+trouble:'')" :aria-label="tr('開啟設定與工具','Settings and tools')" @click="openPanel()"><Settings2/><span v-if="trouble" class="rail-dot"></span><em>{{tr('設定','Settings')}}</em></button>
   </div>
   <div v-show="socialOpen" id="owner-social"></div>
-<div v-if="!settings.ready" class="veil first-run"><section class="dialog" role="dialog" aria-modal="true" :aria-label="tr('開始使用 Agent Hub','Get started with Agent Hub')">
+  <div v-show="peopleOpen" id="owner-people"></div>
+<div v-if="!settings.ready" class="veil first-run"><section class="dialog" role="dialog" aria-modal="true" :aria-label="tr('開始使用 NovaHub','Get started with NovaHub')">
   <FirstStart v-if="isLocal" :api="api" :beat="beat" :desktop="desktopInbox" :connected="!!socialCounts" @changed="refresh()" @done="welcomed" @social="socialFirst" @demo="tryDemo"/>
   <Welcome v-else first :api="api" :beat="beat" @changed="refresh()" @done="welcomed"/></section></div>
-<div class="shell" :class="{open:menu}" :inert="!settings.ready||socialOpen">
+<div class="shell" :class="{open:menu}" :inert="!settings.ready||socialOpen||peopleOpen">
   <div v-if="menu" class="cover" @click="close"></div>
   <aside :inert="modal==='trash'||modal==='workspace'">
-    <div class="brand narrow-only"><img src="/orbit.svg" alt=""><span>Agent Hub</span><ThemeSwitch/>
+    <div class="brand narrow-only"><img src="/orbit.svg" alt=""><span>NovaHub</span><ThemeSwitch/>
       <button class="mobile icon" :title="tr('關閉選單','Close menu')" @click="menu=false"><X/></button>
     </div>
     <div class="find-row chat-nav">
@@ -1142,7 +1327,7 @@ onUnmounted(()=>{
     <nav>
       <CommunityDirectory ref="communityDirectory" class="community-nav" v-if="isLocal&&status==='ready'" :collapsed="!communityOpen&&layout.collapsed.includes('community')" @enter="showCommunity"/>
       <div class="chat-nav">
-        <SocialInbox v-if="isLocal" ref="socialView" :api="api" :meta="meta" @return-settings="hideSocial();openPanel('home',null,true)" :active="socialOpen" :destinations="destinations" :collapsed="layout.collapsed.includes('social')" :tasks="todo" @toggle="fold('social')" @summary="socialCounts=$event" @tasks="openPanel('inbox')" @feedback="toast" @show="showSocial" @close="hideSocial" @due="dueCount=$event" @prepare="socialDraft" @demo="tryDemo"/>
+        <SocialInbox v-if="isLocal" ref="socialView" :desk-prefs="deskPrefs" :starred="desk?.starred" @save-card="m=>desk?.show('saved',m)" @daily="t=>desk?.show(t)" :archives="archives" :archive-sites="archiveSites" @archive="manageHistory" @open-web="openPersonal" @excerpt="reviewText" :api="api" :meta="meta" @return-settings="hideSocial();openPanel('home',null,true)" :active="socialOpen" :destinations="destinations" :collapsed="layout.collapsed.includes('social')" :tasks="todo" @toggle="fold('social')" @summary="socialCounts=$event" @tasks="openPanel('inbox')" @feedback="toast" @show="showSocial" @close="hideSocial" @due="dueCount=$event" @prepare="socialDraft" @people="openPeople" @demo="tryDemo"/>
         <section v-for="s in directoryRows" :key="s.id" :data-section="s.id">
           <div class="label">
             <button class="fold" :aria-expanded="!s.closed" @click="fold(s.id)"><ChevronRight/><span class="crop">{{english&&s.id==='rooms'&&s.name==='聊天室'?'Chat rooms':english&&s.id==='direct'&&s.name==='私訊'?'AI chats':s.name}}</span><b v-if="s.closed&&s.unread">{{s.unread}}</b></button>
@@ -1300,6 +1485,7 @@ onUnmounted(()=>{
                 <Pin v-if="m.pinned" aria-label="已釘選"/><Bookmark v-if="m.folder" :aria-label="'收藏在 '+m.folder"/>
                 <time v-if="!m.estimatedTime&&(m.author==='me'||isDM||!flow[i].first)">{{formatTime(m.ts)}}</time>
               </div>
+              <button v-if="returnTarget(m)" class="return-answer" @click="returnAnswer(m)"><Reply/>{{tr('放回原對話草稿','Use in original draft')}}</button>
               <div class="ops" v-if="m.body!==null&&!demo">
                 <button v-if="!isChannel&&!room.archived" @click="replying(m)" :title="tr('回覆','Reply')"><Reply/></button>
                 <button @click="copy(m)" :title="tr('複製','Copy')"><Check v-if="flash===m.id"/><Copy v-else/></button>
@@ -1344,7 +1530,7 @@ onUnmounted(()=>{
     <img src="/orbit.svg" width="44" alt=""><p>{{tr('選擇一個聊天室，或建立新的','Choose a chat or create a new one')}}</p>
     <button class="primary" @click="edit(true)">{{tr('新增聊天室','New chat')}}</button>
   </main>
-  <main v-else class="loading">{{status==='down'?tr('連不上 Agent Hub','Cannot reach Agent Hub'):tr('連線中…','Connecting…')}}<button v-if="status==='down'" @click="refresh(true)">{{tr('重新連線','Reconnect')}}</button></main>
+  <main v-else class="loading">{{status==='down'?tr('連不上 NovaHub','Cannot reach NovaHub'):tr('連線中…','Connecting…')}}<button v-if="status==='down'" @click="refresh(true)">{{tr('重新連線','Reconnect')}}</button></main>
   </OwnerCanvas>
   <CommunitySurface v-if="isLocal" ref="communityView" :catalog="catalog" :notifications="socialCounts" @notifications="notifications()" @directory="menu=true" @back="backToChat"/>
   <section v-if="visited.length" v-show="pageOpen" class="own-pages" :inert="!!modal">
@@ -1358,7 +1544,15 @@ onUnmounted(()=>{
     <button v-if="trashNotice.undo.length" :disabled="busy" @click="manageTrash('restoreRooms',trashNotice.undo)"><RotateCcw/>復原</button>
     <button aria-label="關閉通知" @click="trashNotice=null"><X/></button>
   </div>
-  <div v-if="modal==='trash'" class="veil" @click.self="!busy&&close()">
+  <DailyDesk ref="desk" v-if="isLocal&&loadedSettings&&settings.ready" :api="api" :desktop="desktopInbox" :can-open="canOpenDesk"
+    :rows="socialView?.deskRows||[]" :active-item="socialView?.activeItem" :health="socialView?.deskSources"
+    :rooms="rooms" :destinations="destinations" :sites="deskSites" :stage="socialDraft" :place="(...a)=>socialView?.placeDesk(...a)"
+    @site-order="rail.orderSites" @preferences="deskPrefs=$event" @locate="locateNative" @room="shortcut" @web="openPersonal" @notice="toast"
+    @people="id=>{peopleStart={person:id,back:socialOpen};dialog('extensions')}" @extensions="openMarket" @refresh="personalCommand()"/>
+  <WebArchive v-if="archiveView" :sites="archiveSites" :initial="archiveView==='all'?'':archiveView" :api="api" :rows="archives" @close="archiveView=''" @refresh="fetchArchives" @locate="findArchived"/>
+  <SelectionReview @collect="text=>{selection.selection=text;keepSelection()}" v-if="selection" ref="selectionView" :context="selection" :api="api" :rows="archives" :enabled="archiveSites.includes(selection.site)" :destinations="destinations" @close="selection=null" @refresh="fetchArchives" @back="handBack" @prepare="stageWeb"/>
+  <Teleport v-if="modal==='extensions'&&isLocal" to="#owner-people" :disabled="!peopleStart"><ExtensionHub :market-start="marketStart" @archive="manageHistory" @excerpt="reviewText" :key="peopleStart?'people':'extensions'" :people-start="peopleStart" :api="api" :web-enabled="!!desktopInbox" :opened-sites="personal.opened" @open-web="openPersonal" @web-change="personalCommand()" :drafts="extensionDrafts" :local="socialView?.extensionInbox||[]" :local-reply="socialView?.extensionReply" @close="leaveExtensions" @locate="locateNative"/></Teleport>
+  <div v-else-if="modal==='trash'" class="veil" @click.self="!busy&&close()">
     <RoomTrash ref="removal" :key="trashEntry.after||'initial'" :entry="trashEntry" :rooms="rooms" :trash="trash" :busy="busy"
       @run="manageTrash" @close="close" @clear="error=''">
       <div v-if="error" class="warn" role="alert">{{error}}</div>

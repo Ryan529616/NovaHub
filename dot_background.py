@@ -77,7 +77,7 @@ class Background(WebViewPipe):
         if type(enabled) is not bool or self.d.active() or self.queued():
             raise ValueError("請等目前的 Dot 投遞結束再切換連接")
         if enabled and not EXE.is_file():
-            raise ValueError("找不到 Dot 的背景程式，請重新安裝 Agent Hub")
+            raise ValueError("找不到 Dot 的背景程式，請重新安裝 NovaHub")
         self.d.pairing = enabled and not self.d.pin
         if enabled:
             self.d.db.execute("INSERT OR IGNORE INTO dot_background VALUES(1)")

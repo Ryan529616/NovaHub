@@ -1,21 +1,23 @@
-# Agent Hub
+# NovaHub
 
 **在 Windows 一次看完 LINE、Instagram、Messenger 和 Threads 的來訊。**
 
-朋友在 LINE 改了集合地點，另一個人在 IG 約咖啡。兩則來訊放在同一份清單，晚點再回的先設提醒，需要整理時才挑給 AI。**回覆時再開原平台。**
+米娜在 LINE 改了集合地點，阿樂在 IG 問要不要幫你留咖啡店的座位。你可以在同一個視窗找到兩則訊息，把邀約收進行程，記下還沒回覆的人。AI 聊天室保留獨立清單。
 
-**不必登入就能試。** 第一次開啟選「先用範例試試」。已經用過 Agent Hub 的人，到「設定 → 聊天與社群 → 示範模式」。先找出咖啡邀約，設個提醒，再挑兩則訊息試著整理行程。
+**[下載 NovaHub v0.7.0 Windows x64 安裝包](https://github.com/Ryan529616/agent-hub/releases/download/v0.7.0/Agent-Hub-0.7.0-setup.exe)** · [版本說明與檢查碼](https://github.com/Ryan529616/agent-hub/releases/tag/v0.7.0) · [36 秒繁中示範影片](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub-zh-TW.mp4) · [English](README.md)
 
-**[下載 Windows x64 版 · v0.6.0](https://github.com/Ryan529616/agent-hub/releases/download/v0.6.0/Agent-Hub-0.6.0-setup.exe)** · [版本說明與 SHA-256](https://github.com/Ryan529616/agent-hub/releases/tag/v0.6.0) · [35 秒繁中示範影片（MP4）](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub-zh-TW.mp4) · [English](README.md)
+**不用登入就能試。** 第一次開啟選「先用範例試試」。打開 IG 的咖啡邀約，按書籤，選「週六單車行」和「等我回覆」。再到「Nova Deck → 離開期間」勾選兩則訊息，預覽整理行程的提問。示範模式不會呼叫 AI。
+
+**已安裝 Agent Hub？** 直接安裝到原本的位置即可。NovaHub 沿用原本的安裝識別、資料目錄與更新來源。安裝檔保留 `Agent-Hub-` 開頭，舊版才能偵測更新。按 **Ctrl+Alt+K** 叫出 **Nova Deck**，搜尋對話、追蹤待回覆的訊息，或整理同一個主題的資料。
 
 安裝檔尚未簽章。社群連線預設關閉，採非官方方式連接，可能影響帳號使用。登入前請先看[連線風險](#兩個預設關閉的功能)與[資料保存方式](#資料放在哪裡)。
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/social-inbox-zh-TW.png">
-  <img src="docs/inbox-tour-zh-TW.gif" alt="從 LINE 的集合通知切到 Instagram 的咖啡邀約，設好一小時後提醒，再到稍後清單查看">
+  <img src="docs/inbox-tour-zh-TW.gif" alt="打開 Instagram 咖啡邀約，加入週六單車行並標為等我回覆">
 </picture>
 
-*使用 v0.4.0 介面、虛構對話與模擬連線。* [看完整靜態畫面](docs/social-inbox-zh-TW.png)
+*v0.7.0 示範模式，使用虛構訊息。* [完整收件匣](docs/social-inbox-zh-TW.png) · [Nova Deck](docs/desk-zh-TW.png) · [離開期間](docs/catch-up-zh-TW.png)
 
 <details>
 <summary>查看初次設定和示範模式的操作範圍</summary>
@@ -37,9 +39,9 @@
 <details>
 <summary>看看如何只用兩則訊息整理行程</summary>
 
-![只勾選 LINE 與 Instagram 各一則來訊，顯示名稱維持關閉](docs/review-zh-TW.png)
+![示範模式中只用選取的兩則訊息預覽提問](docs/review-zh-TW.png)
 
-「整理重點」、「擬回覆」和「找約定」都會先產生可編輯的提問。預設不勾選任何來訊，每次最多 10 則。只有數量的通知無法選取。顯示名稱可以省略，內文本身仍可能包含個資。
+「整理重點」、「擬回覆」和「找約定」都會先產生可編輯的提問。只有一則可選時會先勾選該則，分享前請核對內容。每次最多 10 則。只有數量的通知無法選取。顯示名稱可以省略，內文本身仍可能包含個資。
 
 在正式收件匣，你可以複製草稿，或把它帶到已連接的私人 AI、沒有訪客與邀請且未授權工具的單一 AI 聊天室。確認後只填入空白輸入框，草稿僅留在記憶體。按下送出後，AI 服務才會收到內容，Hub 也會留下對話紀錄。
 
@@ -51,10 +53,10 @@
 
 支援 64 位元 Windows 10 1809 以上與 Windows 11，目前已在 Windows 11 測試。網頁連線需要 Microsoft Edge WebView2。
 
-1. 下載[安裝檔](https://github.com/Ryan529616/agent-hub/releases/download/v0.6.0/Agent-Hub-0.6.0-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.6.0/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
+1. 下載[安裝檔](https://github.com/Ryan529616/agent-hub/releases/download/v0.7.0/Agent-Hub-0.7.0-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.7.0/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
 
    ```powershell
-   Get-FileHash .\Agent-Hub-0.6.0-setup.exe -Algorithm SHA256
+   Get-FileHash .\Agent-Hub-0.7.0-setup.exe -Algorithm SHA256
    ```
 
 2. 首次啟動可以打開社群收件匣、試用範例，或設定 AI 聊天室。選社群後，下次會優先開啟收件匣。是否允許讀取通知會另外詢問。升級使用者保留原本的啟動方式。
@@ -85,20 +87,49 @@
 
 在「社群收件匣」搜尋姓名、訊息或多個關鍵字。例如在示範模式搜尋「車」，選中 Instagram 的停車資訊，再用上下箭頭跳到 Threads 的路線建議。每筆結果都能回到它在對話中的位置。可限縮到單一平台、單一對話、未讀或特定期間。已忽略的通知只在「已忽略」中出現。
 
-![v0.6.0 繁中示範模式，跨平台搜尋後定位到 IG 的停車資訊](docs/search-zh-TW.png)
+![示範模式跨平台搜尋與定位原文](docs/search-zh-TW.png)
 
 訊息由舊到新排列。開啟對話會定位第一則未讀，往上翻閱時收到新訊息，可按「回到最新」。瀏覽本機紀錄不會打開原平台或送出已讀。
 
-**可搜尋的範圍**是這台電腦保留的社群來訊。每個平台最多 512 筆，包含已讀預覽。超額時優先移除較舊的已讀列表預覽。未讀、釘選和提醒也受容量上限約束。已移除的舊資料不會因升級自動復原。LINE 未確認發話者的列表文字會另行標示，不會當作收到的訊息交給 AI。
+**可搜尋的範圍**是這台電腦保留的社群來訊及另存的對話。每個平台最多 512 筆通知，包含已讀預覽。超額時優先移除較舊的已讀列表預覽。未讀、釘選和提醒也受容量上限約束。已移除的舊資料不會因升級自動復原。LINE 未確認發話者的列表文字會另行標示，不會當作收到的訊息交給 AI。
 
 在「通知來源與同步狀態 → 同步診斷」查看最近嘗試、上次成功、中斷與恢復、保存量及僅有數量的通知。診斷摘要可以先預覽再複製，含來源、時間和統計，不含姓名、訊息或帳號識別碼。
+
+### Nova Deck、聯絡人與選用擴充
+
+**調整側欄。** 直接拖動入口，或用鍵盤選取後按 Alt+↑ 或 Alt+↓。按 Esc 取消拖曳，設定留在底部。全域快捷鍵可從系統匣呼叫 Nova Deck，部分組合可能已被占用。
+
+**使用擴充。** Nova Deck 的本機市集可以檢視套件，安裝前請核對權限與程式碼。社群程式碼沒有沙盒隔離，會以你的 Windows 使用者權限執行，也可能連線到外部。額外帳號使用獨立網站登入。程式不會自動加入額外網站。
+
+**Nova Deck**（視窗內 Ctrl+Shift+K，Windows 全域預設 Ctrl+Alt+K）可以搜尋 `@人名`、`#文字`、`/操作`、`>網站或聊天室` 或 `?想問的事`。「離開期間」只依本機確知時間的來訊分類，首次預設回看 24 小時，也可設定閱讀進度。待回覆由你確認完成。提醒需要 Hub 執行中。
+
+- 訊息旁的書籤可保留獨立副本，設定標籤、提醒、Spaces 主題及分享草稿。刪除來源後副本仍在，請到收藏夾另行移除。Nova Deck 使用 Windows 帳號加密，最多 800 筆、每個附件 1.5 MB，加密檔上限 16 MiB。匯出設定 JSON 是明文，含主題名稱、擴充清單、網站網域與自訂提示詞，請先檢查。
+- 在偏好設定更換快速鍵或關閉全域快捷鍵。Ctrl+Alt 搭配 P 切換隱私遮罩、M 切換迷你置頂、U 到下一則未讀、B 收藏目前訊息、句點切換網站。遮罩只遮住 NovaHub，專注模式不修改原生平台通知。
+- 分享前請核對姓名與敏感資訊，遮蔽可能有遺漏。範本的工具選項只修改提示詞，實際權限由執行端決定。市集可讀取本機套件目錄，安裝、更新或重新允許傳送都需確認。額外帳號各有獨立網站登入，不併入原有同步來源。
+
+**Discord 和 Telegram 個人帳號**可從「擴充中心 → 管理 → 個人通訊」加入側欄。在官方頁面登入，以 Ctrl+Tab 切換，拖動分隔線調整寬度。切換或收合不會關閉頁面。側欄只顯示網頁標題提供的數字。也可新增信任的 HTTPS 網站，各網站分開保留登入。請在網站內登出，關閉所有分頁後才會進行閒置更新。跨站登入、通話與下載可用 ↗ 開啟瀏覽器。
+
+- 在「匯入」選擇 [Discord 資料包 ZIP](https://support.discord.com/hc/en-us/articles/360004957991-Your-Discord-Data-Package)（只有你送出的私訊）或 [Telegram Desktop 的 result.json](https://core.telegram.org/import-export)。預覽後勾選一對一文字對話，確認後才加密保存，可從社群收件匣搜尋及手動連結聯絡人。每檔上限 32 MiB，不含媒體、群組或即時同步。
+- 網站內選取文字後按右鍵預覽，也可按 AI 自行貼入。可選擇保存摘錄，或核對要讓 Agent 看到的文字。帶回的草稿會顯示在網站旁，請自行核對收件人、貼上並送出。
+
+在對話底下打字，或點某一則來訊旁的回覆箭頭。每則來訊可以各自存一份草稿。從清單下方的「草稿」找回有草稿的對話，點亮起的箭頭可繼續編輯。Enter 等於按下方的主要按鈕：IG 和 Messenger 會打開官方對話讓你確認並送出，其他平台會複製草稿讓你貼上。Shift+Enter 換行。草稿每份最多 2,000 個 UTF-16 單位，每個平台最多 64 份，隨本機預覽以 Windows 帳號加密。示範模式只保留到離開。
+
+近期核對過的 Instagram 或 Messenger 個人對話可在 Hub 內開啟官方對話面板。寬視窗並排顯示，窄視窗可收合後回到 Hub。收合保留頁面並取消送出授權，關閉面板才會恢復該來源的同步。收合或縮到系統匣超過 10 分鐘會自動關閉。裡面還有沒送出的內容時不會關，來源會顯示「已暫停」。平台原生引用和附件請在官方頁面操作，Hub 的確認送出只處理純文字。沿用該來源的登入，可能送出已讀。請核對帳號、收件人和內容，勾選確認後才可按一次傳送。這是依賴平台介面的實驗功能，測試使用虛構對話。視窗無法核對時請手動操作。開啟期間暫停該來源的背景同步，關閉後恢復。
+
+「已按送出」仍需要核對。只有辨認出同一段對話中的新傳出訊息和狀態，才會顯示平台已接受、送達或已讀。結果不明時會保留草稿並暫停重送，可從「查看待核對」找到這段對話。先檢查官方頁面及輸入框，再按「核對結果」。選「確認已送出」會清除相符的草稿，選「確認未送出」會保留草稿，兩者都不會傳送訊息。日後另存本頁時，若能比對同一筆傳出識別碼和文字，會更新平台回條。
+
+- 在官方視窗可另行確認保存本頁訊息。只匯入能辨識方向、識別碼及時間的項目，每次最多 24 則。引用和縮圖視頁面提供的內容而定。可依方向搜尋另存的訊息與引用，「我傳的」排除待核對和確認未送出的紀錄。每個來源的對話紀錄達 480 筆或縮圖空間不足時，部分新項目可能無法匯入，請查看保存後的統計。LINE 的「雙向對話」只在前景顯示最近一頁可核對的文字，最多 50 則，離開即清除。Threads 保留預覽。完整歷史仍以原平台為準。
+- 側欄「聯絡人」可以手動連結、改名、設定常用回覆管道。原始對話和草稿保持分開。IG 和 Messenger 通過核對時可延伸顯示新訊息，其他來源可以手動重新選取。選回覆管道或訊息旁的回覆鍵，就能在聯絡人頁編輯該管道的草稿。「插入引文」會將文字節錄放入草稿。「原文」可定位到 Hub 已保存的訊息。引用需要同一對話內有相符的識別碼，才能跳轉。
+- 點對話中的星光，選擇分享的文字、檢查提問，再選擇私人 AI 或已啟用的 Agent 擴充。擴充可連網。只有按下確認才交出提問，建議只可帶回原對話的空白草稿。
+- 可用離線範例 Parcel 測試檔案與引用。支援的通訊擴充一次可附一份 JPEG、PNG、PDF、UTF-8 TXT 或 Markdown，最大 256 KiB。確認前請檢查目的地與附件。擴充草稿只保留到程式退出。
+- 匯入內容和發送紀錄存放在對應預覽上，使用 Windows 帳戶加密。「清理已讀預覽」會保留有這些紀錄的項目。預覽超過上限被移除時，附帶的內容也會移除。停用來源會刪除該來源的所有紀錄和草稿。使用剪貼簿後的資料不受此保護。詳見 [通訊擴充 SDK](extensions/README.md)。
 
 ## 管理這台電腦上的資料
 
 在桌面版開啟「設定 → 檔案與儲存 → 資料管理」，查看聊天資料庫、附件和四個社群來源的用量。選一個來源再決定要做什麼。
 
 - **選取來訊匯出**每次最多 50 筆。下載前先核對原文和時間，顯示名稱預設關閉。JSON 沒有加密，文字本身仍可能包含個人資訊。這些是預覽，時間可能是估計值。
-- **清理已讀預覽**保留未讀、釘選、靜音、有提醒、已忽略和手動保留的項目。確認前先看筆數，清理後無法復原。
+- **清理已讀預覽**保留有草稿、已存對話或傳送紀錄、未讀、釘選、靜音、有提醒、已忽略和手動保留的項目。確認前先看筆數，清理後無法復原。
 - **清理頭像快取**保留文字和登入。原平台仍提供的預覽或頭像可能在同步時重新出現。用量不包含登入環境和瀏覽器快取。
 
 單一來源暫時離線、讀取失敗或找不到列表時，Hub 會自動重試，間隔從約 3 秒逐步延長到 1 分鐘。登入提示、帳號不符或離開收件匣時，請到「通知來源與同步狀態」確認。重新連線不保證補齊所有漏訊。
@@ -114,7 +145,7 @@
 - 附圖片、PDF 和文字檔，每個房間可以分別決定 AI 能用哪些工具，也能接上自己的 MCP 伺服器（見下方）。
 - 在左側加上自己的頁面（見下方）。
 - 把常用的 AI、工具和回答方式存成範本，開新房間時直接套用。
-- 用手機打開同一個 Agent Hub，或邀請朋友進某一個房間（要自己開啟，見下方）。
+- 用手機打開同一個 NovaHub，或邀請朋友進某一個房間（要自己開啟，見下方）。
 - 版面可以拉寬、收合、換位置，有亮色和暗色。每個 AI 的頭像都能換成自己的圖片。
 
 要在聊天室請以下 AI 回答，請先安裝並登入對應的官方程式。
@@ -133,13 +164,13 @@
 
 **直接和 Dot、Duet、Muse 對話**：在背景開啟 ChatGPT、Claude 和 Muse 的官方網頁，用你登入的帳號送出訊息、讀回回答。連接後每五分鐘也會讀取這台電腦上官方 App 裡的同一段對話，把你在那邊聊的補進來。OpenAI 和 Anthropic 的條款都限制用程式操作網頁。
 
-**收 LINE、Instagram、Messenger、Threads 的來訊**：讀取 Windows 通知，並在背景開啟 Instagram、Messenger 和 Threads 的官方網頁查看收件匣。LINE 逐則同步要另外配對，會占用一台裝置。LINE 的條款禁止用程式操作。這部分只收不回，要回覆請到原本的 App。
+**收 LINE、Instagram、Messenger、Threads 的來訊**：讀取 Windows 通知，並在背景開啟 Instagram、Messenger 和 Threads 的官方網頁查看收件匣。LINE 逐則同步要另外配對，會占用一台裝置。LINE 的條款禁止用程式操作。LINE 和 Threads 仍需在原平台送出。
 
 LINE 桌面列表中已讀的個人對話，經穩定比對後也能更新既有對話的預覽。發話者不明時只作預覽，不會加入收到的訊息紀錄或帶入 AI 草稿。選用逐則配對會占用一台裝置，也可能讓其他裝置登出。
 
 Instagram 的逐則同步只涵蓋已載入且可核對的來訊，最近 24 小時的漏訊只能補回一部分。Messenger 等平台可能只提供截短或彙整的預覽。
 
-登入都在各平台自己的視窗完成，Agent Hub 不會要你把密碼填進自己的頁面。
+登入都在各平台自己的視窗完成，NovaHub 不會要你把密碼填進自己的頁面。
 
 ## 接上自己的工具（MCP）
 
@@ -155,7 +186,7 @@ Instagram 的逐則同步只涵蓋已載入且可核對的來訊，最近 24 小
 
 到「設定 → AI 與工具 → 自訂頁面」，貼上擴充資料夾的位置，或 [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) 伺服器的網址、啟動指令。加入後會出現在左側，也可以隨時隱藏或移除。
 
-- 按「加入」之前會先列出要執行的指令，以及作者說它會讀取和改動什麼。這時還沒有執行任何東西。Agent Hub 沒辦法檢查作者說的是不是真的，擴充的程式會用你的 Windows 帳號執行，只加你信任的。
+- 按「加入」之前會先列出要執行的指令，以及作者說它會讀取和改動什麼。這時還沒有執行任何東西。NovaHub 沒辦法檢查作者說的是不是真的，擴充的程式會用你的 Windows 帳號執行，只加你信任的。
 - 頁面放在隔離的框架裡，看不到你的對話、設定和其他頁面，只能找自己的程式，以及它事先列出的網站。
 - 頁面不能自己開啟連結，要你點了才會開。
 
@@ -164,12 +195,12 @@ Instagram 的逐則同步只涵蓋已載入且可核對的來訊，最近 24 小
 1. 寫一個 MCP 伺服器，讓其中一個不需要參數的工具用 `_meta.ui.resourceUri` 指到 `ui://` 開頭的頁面。頁面的格式和溝通方式照 MCP Apps，要做成單一個 HTML。
 2. 在資料夾裡放一份 [MCPB](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md) 的 `manifest.json`，啟動指令寫在 `server.mcp_config`，路徑可以用 `${__dirname}`。圖示用 `icon` 指到 SVG 或 PNG。
 
-Agent Hub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄位，都可以不寫：
+NovaHub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄位，都可以不寫：
 
 | 位置 | 內容 | 用途 |
 |---|---|---|
 | `manifest.json` 的 `_meta` | `{"reads": ["…"], "changes": ["…"]}` | 加入前顯示的說明 |
-| 工具結果的 `_meta` | `{"unread": 3}` | 左側按鈕上的未讀數。有給過一次之後，Agent Hub 每 30 秒會再呼叫開啟頁面的工具 |
+| 工具結果的 `_meta` | `{"unread": 3}` | 左側按鈕上的未讀數。有給過一次之後，NovaHub 每 30 秒會再呼叫開啟頁面的工具 |
 | 頁面收到的 `hostContext` | `{"shown": false}` | 切到別的地方時頁面不會關掉，用這個判斷現在有沒有顯示 |
 
 ## 聊天室範本和回答方式
@@ -184,7 +215,7 @@ Agent Hub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄
 
 - 只有你在電腦上選的 iPhone、iPad 或 Android 裝置進得來。每個要求都會核對是哪一台裝置、哪一個帳號。
 - 登入、換頭像、接工具，以及手機和邀請這兩頁的設定，只能在電腦上改。社群來訊也只在電腦上看得到。
-- 電腦要開著，Agent Hub 要在執行。
+- 電腦要開著，NovaHub 要在執行。
 - 第一次使用時，Tailscale 可能會要你到它的網頁同意開啟 HTTPS。這台電腦在 Tailscale 上的名稱會列入公開的憑證紀錄。
 
 ## 邀請朋友
@@ -193,8 +224,8 @@ Agent Hub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄
 
 - 網址有兩種來源：Tailscale 的 Funnel，朋友不用裝 Tailscale；或是你自己的 `https` 網址，把它轉到 `http://127.0.0.1:8781`，轉送時要保留原本的 `Host`。
 - 開啟後，網路上的人都連得到這個網址，沒有邀請連結就進不了房間。
-- Funnel 只能用 443、8443、10000 三個連接埠。Agent Hub 會挑沒有人用的，不會改動你原本的 Tailscale 設定。
-- 關閉時，朋友會離開，所有邀請連結都作廢。只是關掉 Agent Hub 不會影響邀請，下次打開會繼續。
+- Funnel 只能用 443、8443、10000 三個連接埠。NovaHub 會挑沒有人用的，不會改動你原本的 Tailscale 設定。
+- 關閉時，朋友會離開，所有邀請連結都作廢。只是關掉 NovaHub 不會影響邀請，下次打開會繼續。
 
 ## 資料放在哪裡
 
@@ -206,7 +237,7 @@ Agent Hub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄
 
 ## Windows 自動更新
 
-原始 v0.2.0 安裝檔尚未包含自動更新。從 v0.3.0 起，可在 Windows 右下角的 Agent Hub 圖示按右鍵，選「軟體更新」。可按「立即檢查更新」，或勾選「閒置時自動更新」。取消勾選即可停用，設定只影響目前的 Windows 使用者。
+原始 v0.2.0 安裝檔尚未包含自動更新。從 v0.3.0 起，可在 Windows 右下角的 NovaHub 圖示按右鍵，選「軟體更新」。可按「立即檢查更新」，或勾選「閒置時自動更新」。取消勾選即可停用，設定只影響目前的 Windows 使用者。
 
 啟用後，程式在啟動時及執行中每 6 小時查詢一次本專案的 GitHub 正式版。收回系統匣滿兩分鐘後，仍須等背景工作、待確認操作、登入和上傳結束，並確認沒有待送草稿。其他連線或未完成編輯也可能延後更新。安裝後會在背景重開。若安裝失敗，會嘗試回復原程式並暫停該版本。
 
@@ -214,10 +245,10 @@ Agent Hub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄
 
 ## 驗證 Windows 建置來源
 
-v0.6.0 安裝檔尚未經 Windows Authenticode 簽章。GitHub 的[建置流程](.github/workflows/windows.yml)會在 Windows 執行測試、建置並核對安裝檔。推送版本標籤時，獨立工作會建立 GitHub 來源證明。安裝前可用 GitHub CLI 核對工作流程及標籤。
+v0.7.0 安裝檔尚未經 Windows Authenticode 簽章。GitHub 的[建置流程](.github/workflows/windows.yml)會在 Windows 執行測試、建置並核對安裝檔。推送版本標籤時，獨立工作會建立 GitHub 來源證明。安裝前可用 GitHub CLI 核對工作流程及標籤。
 
 ```powershell
-gh attestation verify .\Agent-Hub-0.6.0-setup.exe -R Ryan529616/agent-hub --signer-workflow Ryan529616/agent-hub/.github/workflows/windows.yml --source-ref refs/tags/v0.6.0 --deny-self-hosted-runners
+gh attestation verify .\Agent-Hub-0.7.0-setup.exe -R Ryan529616/agent-hub --signer-workflow Ryan529616/agent-hub/.github/workflows/windows.yml --source-ref refs/tags/v0.7.0 --deny-self-hosted-runners
 ```
 
 這項驗證由使用者執行。內建更新程式仍核對 GitHub 檔案摘要及 SHA-256。發行者若已有受信任的程式碼簽署憑證，可在本機使用 `python installer\pack.py --sign-thumbprint <40位十六進位指紋>`。流程透過 Windows SDK SignTool 選用目前使用者的 My 憑證庫，簽署桌面程式、內嵌更新程式、背景助手、歷史讀取程式和安裝檔，要求有效時間戳記。驗證失敗時停止。雜湊鎖定的 LINE 讀取程式與第三方檔案保留原樣。
@@ -249,12 +280,12 @@ python -m pytest --ignore=out --ignore=node_modules
 node --test "test_*.mjs"
 ```
 
-`LineReader.exe` 裡另有一個要在文字視窗逐次確認才會送出的 `send` 指令，Agent Hub 沒有使用，只呼叫 `find`、`read` 和 `pair-ui`。
+`LineReader.exe` 裡另有一個要在文字視窗逐次確認才會送出的 `send` 指令，NovaHub 沒有使用，只呼叫 `find`、`read` 和 `pair-ui`。
 
 ## 回報問題或分享用法
 
-你最常在哪兩個 App 之間來回切換？歡迎在 [GitHub Issues](https://github.com/Ryan529616/agent-hub/issues/new) 描述希望一次做完的事。回報錯誤時，請附 Windows 與 Agent Hub 版本、平台和能重現問題的虛構範例。請勿上傳真實訊息、聯絡人照片、憑證、登入目錄或資料庫。
+你最常在哪兩個 App 之間來回切換？歡迎在 [GitHub Issues](https://github.com/Ryan529616/agent-hub/issues/new) 描述希望一次做完的事。回報錯誤時，請附 Windows 與 NovaHub 版本、平台和能重現問題的虛構範例。請勿上傳真實訊息、聯絡人照片、憑證、登入目錄或資料庫。
 
 ## 授權
 
-[MIT](LICENSE)。用到的其他專案列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Agent Hub 和 Anthropic、OpenAI、Google、Meta、LINE 都沒有關係。Dot、Duet、Muse 的預設頭像不在這個專案裡，是使用時從你電腦上的 ChatGPT App 和 Claude、Muse 的官方網頁讀出來的。
+[MIT](LICENSE)。用到的其他專案列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。NovaHub 和 Anthropic、OpenAI、Google、Meta、LINE 都沒有關係。Dot、Duet、Muse 的預設頭像不在這個專案裡，是使用時從你電腦上的 ChatGPT App 和 Claude、Muse 的官方網頁讀出來的。

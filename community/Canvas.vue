@@ -8,7 +8,7 @@ import LayoutChoices from './LayoutChoices.vue'
 import Board from './Board.vue'
 import Avatar from './Avatar.vue'
 import Conversation from './Conversation.vue'
-const names=computed(()=>({stream:h.layout.view==='feed'?t('動態牆','Feed'):t('頻道對話','Conversation'),tasks:t('任務看板','Tasks'),hub:'Agent Hub',people:t('空間成員','Members'),pins:t('釘選訊息','Pinned'),poll:t('頻道投票','Poll'),agents:t('AI 夥伴','Assistants'),friends:t('好友與私訊','Friends')}))
+const names=computed(()=>({stream:h.layout.view==='feed'?t('動態牆','Feed'):t('頻道對話','Conversation'),tasks:t('任務看板','Tasks'),hub:'NovaHub',people:t('空間成員','Members'),pins:t('釘選訊息','Pinned'),poll:t('頻道投票','Poll'),agents:t('AI 夥伴','Assistants'),friends:t('好友與私訊','Friends')}))
 const icons={stream:MessagesSquare,tasks:Columns3,hub:Orbit,people:Users,pins:Pin,poll:Vote,agents:Sparkles,friends:Contact}
 const grid=computed(()=>h.layout.canvas||[])
 const editing=computed(()=>h.canvasEditing)
@@ -119,7 +119,7 @@ onUnmounted(()=>{
           <Conversation v-if="r.key==='stream'" :key="h.chatKey"/>
           <Board v-else-if="r.key==='tasks'"/>
           <div class="nativeTile" v-else-if="r.key==='hub'">
-            <div class="nativeTitle"><img src="/orbit.svg" width="32"><div><b>Agent Hub</b><small>{{h.native?t('房主私人工作區','Private workspace'):t('私人連接器','Private connector')}}</small></div></div>
+            <div class="nativeTitle"><img src="/orbit.svg" width="32"><div><b>NovaHub</b><small>{{h.native?t('房主私人工作區','Private workspace'):t('私人連接器','Private connector')}}</small></div></div>
             <template v-if="h.native">
               <button v-for="(title,key) in {dm:t('AI 私訊','Agent DMs'),group:t('群組協作','Group chat'),channel:t('多輪互評','Cross-review')}" @click="open('native',{tab:key})">{{title}}<ArrowUpRight :size="15"/></button>
             </template>

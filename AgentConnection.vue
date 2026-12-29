@@ -59,7 +59,7 @@ onUnmounted(()=>window.removeEventListener('focus',back))
       </div>
     </template>
     <details v-if="line.enabled&&!signing"><summary>補入其他地方的對話</summary>
-      <p>打開 Agent Hub、進入私訊時和每 5 分鐘檢查一次，把你在 {{name}} 官方 App 裡的問答補進來。不會送出任何訊息。</p>
+      <p>打開 NovaHub、進入私訊時和每 5 分鐘檢查一次，把你在 {{name}} 官方 App 裡的問答補進來。不會送出任何訊息。</p>
       <p>{{historyText}}<template v-if="history.checked">，{{new Date(history.checked).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}} 檢查。已補入 {{history.count||0}} 則<template v-if="history.held">，{{history.held}} 則待核對</template></template>。</p>
       <button class="flat" @click="emit('history',agent)">現在檢查</button>
     </details>

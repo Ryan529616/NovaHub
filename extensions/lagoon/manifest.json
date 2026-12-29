@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "sample.lagoon",
+  "name": "Lagoon",
+  "kind": "messaging",
+  "runtime": "python",
+  "version": "1.0.0",
+  "description": "離線雙向圖片、引用和送達狀態範例。所有訊息只在本機模擬。",
+  "capabilities": [
+    "sync",
+    "sendText",
+    "sendRich"
+  ]
+}

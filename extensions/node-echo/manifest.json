@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "sample.node-echo",
+  "name": "Echo JS",
+  "kind": "agent",
+  "runtime": "node",
+  "version": "1.0.0",
+  "description": "Node.js 本機回音範例，示範跨語言的 Agent 介面。",
+  "capabilities": [
+    "reply"
+  ]
+}

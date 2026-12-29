@@ -10,7 +10,7 @@ from channel_rounds import DiscussionRounds, round_limit
 READERS = ("dot", "duet", "muse")
 MODES = ("passive", "mention", "all", "free")
 TAG = re.compile(r"(?<![a-z0-9_.+@＠-])[@＠]([a-z][a-z0-9_-]*)", re.I)
-PREFIX = "【Agent Hub 共享頻道｜"
+PREFIX = "【NovaHub 共享頻道｜"
 PASS = re.compile(r"^HUB_SKIP_[a-f0-9]{24}$")
 
 

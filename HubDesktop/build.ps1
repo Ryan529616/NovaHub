@@ -41,20 +41,20 @@ $worker=Join-Path ([IO.Path]::GetTempPath()) ('HubUpdate-'+[guid]::NewGuid().ToS
 try{
     & $tlb "$env:WINDIR\System32\UIAutomationCore.dll" /nologo /silent /namespace:UIA "/out:$interop"
     if($LASTEXITCODE){throw 'UI Automation import failed'}
-    $parts='Home','SignIn','Indicators','LineAvatarSweep','SocialNotifications','InboxSources','LineInbox','LineTiming','LineSync','MessengerTiming','MessengerStream','InstagramSync','NotificationPhotos','NotificationHistory','NotificationRules','InstagramTargets','SocialLinks'|ForEach-Object{"$PSScriptRoot\$_.cs"}
+    $parts='Home','SignIn','PersonalWeb','PersonalWorkspace','Indicators','LineAvatarSweep','SocialNotifications','InboxSources','LineInbox','LineTiming','LineSync','MessengerTiming','MessengerStream','InstagramSync','NotificationPhotos','NotificationHistory','NotificationRules','InstagramTargets','SocialLinks'|ForEach-Object{"$PSScriptRoot\$_.cs"}
     $refs='System.Security','System.Web.Extensions','System.Windows.Forms','System.Drawing'|ForEach-Object{"/r:$_.dll"}
-    $embed="/resource:$PSScriptRoot\inbox-list.js,hub-inbox.js","/resource:$PSScriptRoot\instagram-sync.js,hub-instagram.js"
+    $embed="/resource:$PSScriptRoot\inbox-list.js,hub-inbox.js","/resource:$PSScriptRoot\instagram-sync.js,hub-instagram.js","/resource:$PSScriptRoot\visible-chat.js,hub-visible.js"
     $common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/nowarn:1701')+$refs+@("/r:$core","/link:$interop")+$winrt+$embed
-    $parts+=@("$PSScriptRoot\HubRelease.cs","$PSScriptRoot\DesktopUpdates.cs","$PSScriptRoot\SocialStorage.cs")
+    $parts+=@("$PSScriptRoot\HubRelease.cs","$PSScriptRoot\DesktopUpdates.cs","$PSScriptRoot\SocialStorage.cs","$PSScriptRoot\SocialReplies.cs","$PSScriptRoot\DirectReview.cs")
     if($Test){
-        & $compiler /target:exe @common "/out:$OutputDirectory\SocialNotificationsTest.exe" "$PSScriptRoot\SocialNotificationsTest.cs" @parts
+        & $compiler /target:exe /main:SocialNotificationsTest @common "/out:$OutputDirectory\SocialNotificationsTest.exe" "$PSScriptRoot\SocialNotificationsTest.cs" "$PSScriptRoot\InstallUpdate.cs" @parts
         if($LASTEXITCODE){throw 'Test build failed'}
         return
     }
     & $compiler /nologo /platform:x64 /optimize+ /codepage:65001 /target:exe /r:System.Web.Extensions.dll @flags "/out:$worker" "$PSScriptRoot\InstallUpdate.cs" "$PSScriptRoot\HubRelease.cs"
     if($LASTEXITCODE){throw 'Update helper build failed'}
     if($SignThumbprint){& "$PSScriptRoot\..\installer\sign.ps1" -Thumbprint $SignThumbprint -File $worker}
-    & $compiler /target:winexe @common "/resource:$worker,hub-updater.exe" "/win32icon:$icon" @flags "/out:$OutputDirectory\$target" "$PSScriptRoot\Desktop.cs" @parts
+    & $compiler /target:winexe @common "/resource:$worker,hub-updater.exe" "/win32icon:$icon" @flags "/out:$OutputDirectory\$target" "$PSScriptRoot\Desktop.cs" "$PSScriptRoot\DailyDesktop.cs" @parts
     if($LASTEXITCODE){throw 'Hub Desktop build failed'}
 }finally{
     if(Test-Path -LiteralPath $worker){Remove-Item -LiteralPath $worker}

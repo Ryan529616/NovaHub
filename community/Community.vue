@@ -36,7 +36,7 @@ onMounted(()=>{
     <div v-if="h.drawer" class="shade navigationShade" @click="close"></div>
     <div class="nav" v-if="!h.embedded" :class="{shown:h.drawer==='nav'}">
       <nav class="rail" v-if="!h.embedded">
-        <button class="brand" aria-label="Agent Hub" @click="open('about')" title="Agent Hub"><img src="/orbit.svg" alt="Agent Hub"></button>
+        <button class="brand" aria-label="NovaHub" @click="open('about')" title="NovaHub"><img src="/orbit.svg" alt="NovaHub"></button>
         <span class="rule"></span>
         <button v-for="s in h.spaces" :key="s.id" class="server" :class="[s.icon,{active:s.id===h.space.id}]" :title="s.name" :aria-label="s.name" :aria-pressed="s.id===h.space.id" @click="switchSpace(s.id)">
           <svg v-if="s.icon==='chat'" viewBox="0 0 36 36" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="18" cy="18" r="10.5" fill="currentColor" fill-opacity=".23"/><ellipse cx="18" cy="18" rx="17" ry="4.3" transform="rotate(-33 18 18)"/><path d="M7 3v6M4 6h6M29 26v5M26 28.5h6"/></svg>
@@ -96,7 +96,7 @@ onMounted(()=>{
     </main>
     <Panels v-if="!h.canvas||h.editor&&!h.canvasEditing"/>
   </template>
-  <div v-else-if="!h.modal" class="welcome"><img width="52" src="/orbit.svg"><h2>Agent Hub</h2><p v-if="h.me?.handle">{{t('還沒有加入任何空間。','No spaces yet.')}}</p><p v-else>{{h.error||t('正在開啟空間…','Opening your space…')}}</p><button v-if="h.me?.handle" class="primary" @click="newSpace">{{t('建立第一個空間','Create your space')}}</button><button v-if="h.error" class="primary" @click="start">{{t('重新連線','Reconnect')}}</button></div>
+  <div v-else-if="!h.modal" class="welcome"><img width="52" src="/orbit.svg"><h2>NovaHub</h2><p v-if="h.me?.handle">{{t('還沒有加入任何空間。','No spaces yet.')}}</p><p v-else>{{h.error||t('正在開啟空間…','Opening your space…')}}</p><button v-if="h.me?.handle" class="primary" @click="newSpace">{{t('建立第一個空間','Create your space')}}</button><button v-if="h.error" class="primary" @click="start">{{t('重新連線','Reconnect')}}</button></div>
   <Dialogs v-if="h.modal" :key="h.modal"/>
   <div v-if="h.toast" class="toast" role="status">{{h.toast}}</div>
 </div>

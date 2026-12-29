@@ -41,12 +41,16 @@ sealed class InboxRow {
     internal bool PhotoAttempted;
     internal InstagramDelivery IgDelivery;
     internal bool Initial;
+    // When this change came to light after a gap in the readings: the last look before it. Otherwise 0.
+    internal long Since;
     internal int above,below;
 }
 sealed class InboxPage {
     public string state {get;set;}
     public string viewer {get;set;}
     internal string ViewerKey;
+    // Candidate local conversation keys only. No message text, account ID or send capability.
+    internal readonly HashSet<string> ConfirmedInstagram=new HashSet<string>();
     internal int IgEligible;
     public string brand {get;set;}
     public List<InboxRow> rows {get;set;}
@@ -187,9 +191,10 @@ sealed class InboxChanges {
     HashSet<string> presentLast=new HashSet<string>();
     readonly Dictionary<string,Seen> previous=new Dictionary<string,Seen>();
     readonly Dictionary<string,string> pending=new Dictionary<string,string>();
-    struct First {public string body,clock;public long time;public int unreadCount;public bool live;}
+    struct First {public string body,clock;public long time,since;public int unreadCount;public bool live;}
     Dictionary<string,First> markers=new Dictionary<string,First>();
-    long lastPoll;
+    internal long lastPoll;
+    string owner;
     readonly string salt=Guid.NewGuid().ToString("N");
     string Fingerprint(SHA256 digest,string text){
         return Convert.ToBase64String(digest.ComputeHash(Encoding.UTF8.GetBytes(salt+text)));
@@ -208,7 +213,13 @@ sealed class InboxChanges {
             }
         };
     }
-    public void Clear(){previous.Clear();pending.Clear();presentLast.Clear();markers.Clear();samples=0;lastPoll=0;}
+    public void Clear(){previous.Clear();pending.Clear();presentLast.Clear();markers.Clear();samples=0;lastPoll=0;owner=null;}
+    // The memory outlives the page, so it has to notice on its own that somebody else signed in.
+    internal void For(string viewer){
+        if(viewer==null)return;
+        if(owner!=null&&owner!=viewer)Clear();
+        owner=viewer;
+    }
     internal void ConfirmMessenger(InboxRow r,long at){
         using(var digest=SHA256.Create()){
             string id=Fingerprint(digest,r.id);
@@ -225,9 +236,15 @@ sealed class InboxChanges {
         var clocks=new Dictionary<string,First>();
         using(var digest=SHA256.Create()){
         var present=new HashSet<string>();
-        foreach(var r in unique){
+        var ids=unique.Select(r=>Fingerprint(digest,r.id)).ToList();
+        int overlap=ids.FindLastIndex(previous.ContainsKey);
+        bool gap=lastPoll>0&&(observed<lastPoll||observed-lastPoll>15000),above=true;
+        // After a gap, a list with nothing in common is not a continuation. Import it like a first one.
+        if(gap&&overlap<0&&previous.Count>0&&ids.Count>0){Clear();gap=false;}
+        for(int n=0;n<unique.Count;n++){
             Seen before;
-            string id=Fingerprint(digest,r.id);
+            var r=unique[n];
+            string id=ids[n];
             present.Add(id);
             bool known=previous.TryGetValue(id,out before);
             string signature=Fingerprint(digest,r.preview+"\n"+r.count);
@@ -240,7 +257,8 @@ sealed class InboxChanges {
             // previews. A growing native count starts another observation.
             bool increment=continuous&&r.unread&&first.unreadCount>0&&r.count>first.unreadCount;
             if(!continuous||first.body!=body||increment){
-                first=new First{body=body,time=observed,live=continuous&&known&&samples>=2};
+                long since=!gap?0:first.body==body&&first.since>0?first.since:Math.Min(lastPoll,observed);
+                first=new First{body=body,time=observed,since=since,live=continuous&&known&&samples>=2};
             }
             first.unreadCount=r.unread?r.count:0;
             first.clock=clock;clocks[id]=first;
@@ -248,10 +266,13 @@ sealed class InboxChanges {
             if(stable&&r.unread&&stableUnread!=null)stableUnread(r);
             string waiting;
             bool fresh=r.unread&&(!known||!before.unread||r.count!=before.count||signature!=before.fingerprint);
+            if(known&&!fresh)above=false;
             if(fresh){
                 if(pending.TryGetValue(id,out waiting)&&waiting==signature){
-                    r.Initial=samples<2||(!known&&r!=unique[0]);
+                    // Several chats can write during a gap. All of them stand above the first unchanged one.
+                    r.Initial=samples<2||(!known&&n>0&&!(first.since>0&&above&&n<overlap));
                     r.PreviousStableAt=known?before.at:0;
+                    r.Since=first.since;
                     result.Add(r);
                 }
                 else{pending[id]=signature;continue;}
@@ -271,6 +292,7 @@ sealed class InboxChanges {
                 }
             }
             pending.Remove(id);
+            first.since=0;clocks[id]=first;
             previous[id]=new Seen{unread=r.unread,confirmedRead=read,fingerprint=signature,count=r.count,incoming=incoming,reported=reported,at=observed};
         }
         foreach(var id in pending.Keys.Where(x=>!present.Contains(x)).ToArray())pending.Remove(id);
@@ -290,7 +312,6 @@ sealed class MetaInbox : IDisposable {
     int blanks;
     byte[] siteIcon;
     DateTime nextIcon;
-    internal readonly InboxChanges changes=new InboxChanges();
     internal MetaInbox(string name){
         site=name;
         home=name=="instagram"?"https://www.instagram.com/direct/inbox/":
@@ -345,11 +366,10 @@ sealed class MetaInbox : IDisposable {
         if(data==null||data.state!="ready"){
             string state=data==null?"empty":data.state;
             if(state=="login"||state=="prompt"||state=="route")blocked=state;
-            if(++blanks>=8)changes.Clear();
-            return InboxPage.Failed(blanks<5&&state=="empty"?"starting":state);
+            return InboxPage.Failed(++blanks<5&&state=="empty"?"starting":state);
         }
         blanks=0;
-        if(site=="instagram")data.ViewerKey=NotificationHistory.InstagramAccount(data.viewer);
+        data.ViewerKey=NotificationHistory.Viewer(site,data.viewer);
         if(site=="instagram"&&target!=null&&data.rows!=null){
             try{
                 var query=target.InstagramQuery(data,data.viewer,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -391,26 +411,33 @@ sealed class MetaInbox : IDisposable {
     }
     public void Dispose(){
         disposed=true;
-        changes.Clear();
         if(controller!=null){try{controller.Close();}catch(Exception){}controller=null;}
     }
 }
 
 // One state machine per source. Only a successful list read resets failures.
 sealed class InboxRecovery {
+    readonly bool desktopList;
+    internal InboxRecovery(bool desktop=false){desktopList=desktop;}
     int failures,starting;
     internal int Epoch {get;private set;}
     internal long RetryAt {get;private set;}
     internal bool Blocked {get;private set;}
-    internal bool Due(long now){return !Blocked&&now>=RetryAt;}
+    // A backwards wall-clock adjustment must not freeze a queue. No wait is longer than its own limit.
+    internal static bool Reached(long now,long at,long longest){return now>=at||at-now>longest;}
+    internal bool Due(long now){return !Blocked&&Reached(now,RetryAt,60000);}
     internal void Reset(){Epoch++;failures=starting=0;Blocked=false;RetryAt=0;}
     internal string Result(string state,long now){
         if(state=="starting"&&++starting>=8)state="error";
         if(state!="starting")starting=0;
         RetryAt=0;
         if(state=="ready")failures=0;
-        if(state=="login"||state=="account"||state=="prompt"||state=="route"||state=="signingIn")Blocked=true;
-        if(state=="error"||state=="timeout"||state=="offline"||state=="empty"){
+        // LINE can briefly expose a popup instead of the main chat list.
+        // It is safe to re-inspect that list later. Browser navigation away
+        // from an approved inbox, login and account changes still require action.
+        if(state=="login"||state=="account"||state=="prompt"||state=="route"&&!desktopList||state=="signingIn")Blocked=true;
+        if(state=="error"||state=="timeout"||state=="offline"||state=="empty"||
+           desktopList&&(state=="route"||state=="closed"||state=="search")){
             RetryAt=now+Math.Min(60000,3000<<failures);
             failures=Math.Min(5,failures+1);
         }
@@ -436,15 +463,17 @@ sealed class InboxSources : IDisposable {
     readonly Form sink;
     readonly Dictionary<string,MetaInbox> pages=new Dictionary<string,MetaInbox>();
     readonly HashSet<string> inProgress=new HashSet<string>();
-    readonly Dictionary<string,InboxRecovery> recovery=SocialNotifications.Sources.ToDictionary(s=>s,s=>new InboxRecovery());
-    readonly InboxChanges line=new InboxChanges();
+    readonly Dictionary<string,InboxRecovery> recovery=SocialNotifications.Sources.ToDictionary(s=>s,s=>new InboxRecovery(s=="line"));
+    // What each list last showed. It outlives the page that read it: after a failed read or an official chat the
+    // comparison goes on, so what came in meanwhile is still new. Only another account or a new consent clears it.
+    internal readonly Dictionary<string,InboxChanges> seen=SocialNotifications.Sources.ToDictionary(s=>s,s=>new InboxChanges());
     LineClockReader lineClocks=new LineClockReader();
     volatile bool disposed;
-    int lineMisses;
     volatile int stopVersion;
     readonly HashSet<string> held=new HashSet<string>();
     readonly HashSet<string> relayBusy=new HashSet<string>();
     Task<LineAvatarSweep.Result> scanning;
+    Task<InboxPage> lineRead;
     internal InboxSources(SocialNotifications target,Action<bool> output){
         feed=target;emit=output;
         using(var res=typeof(InboxSources).Assembly.GetManifestResourceStream("hub-inbox.js"))
@@ -456,17 +485,22 @@ sealed class InboxSources : IDisposable {
         MetaInbox p;
         if(pages.TryGetValue(name,out p)){pages.Remove(name);p.Dispose();}
     }
-    internal void Reset(string name){
+    internal void Reset(string name,bool sameAccount=false){
         recovery[name].Reset();
         ClosePage(name);
-        if(name=="line"){stopVersion++;line.Clear();lineClocks=new LineClockReader();}
+        if(!sameAccount)seen[name].Clear();
+        if(name=="line"){stopVersion++;lineClocks=new LineClockReader();}
         feed.ResetSource(name);
     }
     // The sign-in window and the hidden inbox share one browser folder. Only one of them has it open.
-    internal void Hold(string source,bool on){
+    internal void Hold(string source,bool on,bool review=false){
         if(on)held.Add(source);else held.Remove(source);
-        Reset(source);
-        if(on)feed.Accept(source,InboxPage.Failed("signingIn"),line,emit);
+        Reset(source,review);
+        if(on)feed.Accept(source,InboxPage.Failed(review?"review":"signingIn"),seen[source],emit);
+    }
+    // The official chat is out of sight and cannot be closed yet. The source stays unread until it is.
+    internal void Pause(string source,bool on){
+        if(held.Contains(source))feed.Accept(source,InboxPage.Failed(on?"paused":"review"),seen[source],emit);
     }
     internal void Poll(){
         foreach(var source in SocialNotifications.Sources){
@@ -475,7 +509,7 @@ sealed class InboxSources : IDisposable {
                 if(AppHome.Profiles.InUse(source)){
                     if(relayBusy.Add(source)){
                         Reset(source);
-                        feed.Accept(source,InboxPage.Failed("signingIn"),line,emit);
+                        feed.Accept(source,InboxPage.Failed("signingIn"),seen[source],emit);
                     }
                     continue;
                 }
@@ -486,10 +520,14 @@ sealed class InboxSources : IDisposable {
         }
     }
     static long Now(){return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();}
-    void Record(string name,InboxPage page,InboxChanges changes){
+    internal void Record(string name,InboxPage page){
         var policy=recovery[name];
+        var changes=seen[name];
+        if(feed.Unconfirmed(name,page))page=InboxPage.Failed("starting");
         page.state=policy.Result(page.state,Now());
         if(policy.Blocked||policy.RetryAt>0)ClosePage(name);
+        if(page.state=="login"||page.state=="account")changes.Clear();
+        else if(page.state=="ready")changes.For(page.ViewerKey);
         feed.Retry(name,policy.RetryAt);
         feed.Accept(name,page,changes,emit);
         // The account check runs in Accept, after a successful browser read.
@@ -501,27 +539,26 @@ sealed class InboxSources : IDisposable {
         try{
             if(sink.Visible)throw new InvalidOperationException();
             InboxPage page;
-            InboxChanges changes;
             if(name=="line"){
-                changes=line;
-                var pending=changes.PhotoCandidates();
+                var pending=seen[name].PhotoCandidates();
                 var waiting=feed.WaitingLinePhotos();
                 var warm=feed.LinePhotos.Warmup();
                 var allowed=feed.LineAllowed();
                 var clocks=lineClocks;
-                page=await Task.Run(()=>LineInbox.Read(r=>(pending(r)||waiting(r)||warm(r))&&allowed(r),true,clocks));
-                if(disposed||version!=feed.Version||epoch!=recovery[name].Epoch)return;
-                if(page.state=="ready")lineMisses=0;
-                else if(++lineMisses>3)line.Clear();
+                // Never pile up UI Automation workers behind a nonresponsive
+                // LINE window. A late page cannot become a fresh observation.
+                if(lineRead!=null&&!lineRead.IsCompleted)throw new TimeoutException();
+                lineRead=Task.Run(()=>LineInbox.Read(r=>(pending(r)||waiting(r)||warm(r))&&allowed(r),true,clocks));
+                page=await InboxRecovery.Bounded(lineRead,20000);
+                lineRead=null;
             }else{
                 MetaInbox view;
                 if(!pages.TryGetValue(name,out view))pages[name]=view=new MetaInbox(name);
-                changes=view.changes;
                 page=await InboxRecovery.Bounded(view.Read(sink.Handle,script,feed),20000);
                 if(!pages.ContainsKey(name)||pages[name]!=view)return;
             }
             if(disposed||version!=feed.Version||epoch!=recovery[name].Epoch||!feed.Enabled(name))return;
-            Record(name,page,changes);
+            Record(name,page);
             if(name=="line"){
                 // Advance only on fresh list samples. Neither the directory
                 // lookup nor the read blocks the normal three-second poll.
@@ -533,7 +570,8 @@ sealed class InboxSources : IDisposable {
         }catch(Exception error){
             if(!disposed&&epoch==recovery[name].Epoch){
                 ClosePage(name);
-                if(version==feed.Version&&feed.Enabled(name))Record(name,InboxPage.Failed(error is TimeoutException?"timeout":"error"),line);
+                if(name=="line")lineClocks=new LineClockReader();
+                if(version==feed.Version&&feed.Enabled(name))Record(name,InboxPage.Failed(error is TimeoutException?"timeout":"error"));
             }
         }finally{inProgress.Remove(name);}
     }
@@ -563,6 +601,6 @@ sealed class InboxSources : IDisposable {
         // context. Its finally block gets to return the list before exit.
         if(scanning!=null)scanning.GetAwaiter().GetResult();
         foreach(var page in pages.Values)page.Dispose();
-        pages.Clear();line.Clear();sink.Dispose();
+        pages.Clear();sink.Dispose();
     }
 }

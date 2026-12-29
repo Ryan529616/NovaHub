@@ -63,7 +63,14 @@
     }
     return null
   }
-  const viewer=ig?instagramViewer():''
+  function facebookViewer(){
+    const ids=new Set()
+    for(const node of document.querySelectorAll('script[type="application/json"][data-sjs]')){
+      for(const match of (node.textContent||'').matchAll(/"CurrentUserInitialData",\[\],\{[^{}]{0,1500}?"USER_ID":"([1-9]\d{3,23})"/g))ids.add(match[1])
+    }
+    return ids.size===1?[...ids][0]:''
+  }
+  const viewer=ig?instagramViewer():fb?facebookViewer():''
   const link=ig?/^\/direct\/t\/\d+\/?$/:fb?/^\/messages\/(?:e2ee\/)?t\/\d+\/?$/:/^\/messages\/(?:t\/)?\d+\/?$/
   const clean=e=>(e?.innerText||'').replace(/[\u200e\u200f]/g,'').trim()
   // Only interpret a dedicated time label after the preview, never digits

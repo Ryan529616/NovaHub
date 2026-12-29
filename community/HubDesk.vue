@@ -96,7 +96,7 @@ onMounted(()=>{
 onUnmounted(()=>{serial++;clearInterval(interval)})
 </script>
 <template>
-<section class="hubdesk" role="dialog" aria-label="Agent Hub">
+<section class="hubdesk" role="dialog" aria-label="NovaHub">
   <header><img src="/orbit.svg" width="34"><div><h2>{{t('AI 對話','AI chats')}}</h2><small><LockKeyhole :size="12"/>{{t('私人連線 · 不會自動分享到社群','Private · Never auto-shared')}}</small></div><span class="fill"></span>
     <button class="icon" :disabled="pending||!!plan" :title="t('重新整理','Refresh')" @click="reload(false,true)"><RefreshCw :class="{spin:loading}"/></button>
     <button class="icon" :aria-label="t('關閉','Close')" @click="close"><X/></button>

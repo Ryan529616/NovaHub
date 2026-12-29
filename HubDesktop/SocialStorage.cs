@@ -11,7 +11,8 @@ sealed partial class SocialNotifications {
         catch(UnauthorizedAccessException){return -1;}
     }
     static bool CanPrune(SocialItem i){
-        return !i.unread&&!i.pinned&&!i.muted&&i.remindAt==0&&!i.explicitKeep&&i.ignored==null;
+        // An imported conversation or a send record is more than a preview, even after everything in it is settled.
+        return i.reply==null&&(i.trail==null||i.trail.Count==0)&&!i.unread&&!i.pinned&&!i.muted&&i.remindAt==0&&!i.explicitKeep&&i.ignored==null;
     }
     PreviewPhotos Archive(string source){return source=="line"?lineArchive:inboxArchives[source];}
     internal object StorageUsage(){

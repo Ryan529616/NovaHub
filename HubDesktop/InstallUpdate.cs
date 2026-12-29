@@ -15,7 +15,11 @@ static class InstallUpdate {
     static readonly string Installer=Path.Combine(Run,"setup.exe");
     static readonly string Backup=Path.Combine(Run,"previous");
     static readonly string Blocked=Path.Combine(InstalledHub.Folder,"failed-version");
-    static readonly string[] Areas={"HubDesktop","DotBackground","DotBridge","NativeHistory","LineReader","runtime","licenses","dist","guest-dist","community"};
+    internal static readonly string[] Areas={"HubDesktop","DotBackground","DotBridge","NativeHistory","LineReader","runtime","licenses","dist","guest-dist","community"};
+    // The bundled samples. Versions before them have no such folder, and an owner may have put one of their own there.
+    const string Extensions="extensions";
+    [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int MessageBoxW(IntPtr owner,string text,string title,uint flags);
     static string app,exe,oldVersion,newVersion;
     static string[] tasks;
     static string language;
@@ -42,27 +46,40 @@ static class InstallUpdate {
 #if UPDATE_TEST
             string name="Agent Hub QA 020-Codex.lnk";
 #else
-            string name="Agent Hub.lnk";
+            string name="NovaHub.lnk";
 #endif
             if(File.Exists(Path.Combine(Environment.GetFolderPath(folder),name)))selected.Add(id);
         }
         tasks=selected.ToArray();
     }
-    static void CopyTree(string src,string dest){
+    static bool Link(string path){return (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0;}
+    // The owner's extensions may link to folders elsewhere. Those stay as they are and are not copied.
+    static void CopyTree(string src,string dest,bool leaveLinks=false){
+        if(leaveLinks&&Link(src))return;
         InstalledHub.Regular(src);
         Directory.CreateDirectory(dest);InstalledHub.Regular(dest);
         foreach(var file in Directory.GetFiles(src)){
+            if(leaveLinks&&Link(file))continue;
             InstalledHub.Regular(file);
             string target=Path.Combine(dest,Path.GetFileName(file));
             if(File.Exists(target))InstalledHub.Regular(target);
             File.Copy(file,target,true);
         }
-        foreach(var dir in Directory.GetDirectories(src))CopyTree(dir,Path.Combine(dest,Path.GetFileName(dir)));
+        foreach(var dir in Directory.GetDirectories(src))CopyTree(dir,Path.Combine(dest,Path.GetFileName(dir)),leaveLinks);
     }
-    static void SaveProgram(){
+    // What the failed version added. Everything that was there before it, the owner's files included, is in the backup.
+    static void RemoveAdded(string saved,string live){
+        if(!Directory.Exists(live)||Link(live))return;
+        foreach(var file in Directory.GetFiles(live))
+            if(!Link(file)&&!File.Exists(Path.Combine(saved,Path.GetFileName(file))))File.Delete(file);
+        foreach(var dir in Directory.GetDirectories(live))RemoveAdded(Path.Combine(saved,Path.GetFileName(dir)),dir);
+        if(!Directory.Exists(saved)&&!Directory.EnumerateFileSystemEntries(live).Any())Directory.Delete(live);
+    }
+    internal static void SaveFiles(string app,string Backup){
         Directory.CreateDirectory(Backup);InstalledHub.Regular(Backup);
         // Deliberately exclude the user's profile, cache, accounts and database.
         foreach(string name in Areas)CopyTree(Path.Combine(app,name),Path.Combine(Backup,name));
+        if(Directory.Exists(Path.Combine(app,Extensions)))CopyTree(Path.Combine(app,Extensions),Path.Combine(Backup,Extensions),true);
         foreach(string f in Directory.GetFiles(app)){
             string name=Path.GetFileName(f);
             if(!name.EndsWith(".py",StringComparison.OrdinalIgnoreCase)&&name!="LICENSE.txt"&&
@@ -71,11 +88,29 @@ static class InstallUpdate {
         }
         Require(File.Exists(Path.Combine(Backup,"HubDesktop","AgentHub.exe"))&&File.Exists(Path.Combine(Backup,"server.py")));
     }
-    static void Restore(){
+    internal static void RestoreFiles(string app,string Backup){
         CopyTree(Backup,app);
+        RemoveAdded(Path.Combine(Backup,Extensions),Path.Combine(app,Extensions));
+    }
+    // A scanner or an ending process can hold one file for some seconds. Half a rollback is worse than a late one.
+    internal static void Persist(Action step,int tries,int pause){
+        for(int n=1;;n++){
+            try{step();return;}
+            catch(IOException){if(n>=tries)throw;}
+            catch(UnauthorizedAccessException){if(n>=tries)throw;}
+            Thread.Sleep(pause);
+        }
+    }
+    static void Restore(){
+        Persist(()=>RestoreFiles(app,Backup),12,2500);
         using(var key=Registry.CurrentUser.CreateSubKey(InstalledHub.Key)){
             foreach(var item in oldKeys)key.SetValue(item.Key,item.Value,kinds[item.Key]);
         }
+    }
+    // Brings Hub back only after the old window and its service have really ended, and never beside another one.
+    internal static bool ComeBack(Func<bool> ended,Func<bool> running,Action start){
+        if(!ended()||running())return false;
+        start();return true;
     }
     static bool Ready(Process proc){
         string path=Path.Combine(InstalledHub.Home,"desktop","status.json");
@@ -134,11 +169,23 @@ static class InstallUpdate {
                     if(Console.ReadLine()!="apply")return 0;
                     committed=true;
                     if(!desktop.WaitForExit(45000)||!service.WaitForExit(15000)){
-                        Report("shutdown-unconfirmed");return 4;
+                        // Too late to install. Nothing was changed, so let go of the start lock and bring Hub back.
+                        Report("shutdown-unconfirmed");
+                        gate.Dispose();gate=null;
+                        bool ended=false;
+                        ComeBack(()=>ended=desktop.WaitForExit(600000)&&service.WaitForExit(600000),OtherInstance,()=>{
+                            using(Restart())restarting=true;
+                        });
+                        // The window is gone but its program is not. Without Hub this is the only way to say so.
+                        if(!ended)MessageBoxW(IntPtr.Zero,"NovaHub 沒有更新到 "+newVersion+"：舊的程式一直沒有結束，所以也沒有自動重新開啟。\n"+
+                            "請重新開機，或在工作管理員結束 NovaHub 後再開啟。你的訊息和設定沒有變更。\n\nNovaHub was not updated to "+newVersion+
+                            " because the old program did not close, so Hub was not reopened. Restart the computer, or end NovaHub in Task Manager "+
+                            "and open it again. Your messages and settings were not changed.","NovaHub",0x30);
+                        return 4;
                     }
                     if(File.Exists(InstalledHub.Flag)&&InstalledHub.Registered(app)==oldVersion){
                         File.WriteAllText(Blocked,newVersion);
-                        SaveProgram();
+                        SaveFiles(app,Backup);
                         changed=true;
                         if(!Apply()){
                             Restore();changed=false;
@@ -151,16 +198,21 @@ static class InstallUpdate {
                 restarting=true;
                 if(!changed){Report("restored");return 2;}
                 if(Ready(next)){
-                    Report("installed");File.Delete(Blocked);
+                    Report("installed");
                     // Only our own snapshot in this unique run directory.
-                    try{Directory.Delete(Backup,true);File.Delete(Installer);}catch(IOException){}catch(UnauthorizedAccessException){}
+                    try{File.Delete(Blocked);Directory.Delete(Backup,true);File.Delete(Installer);}catch(IOException){}catch(UnauthorizedAccessException){}
                     return 0;
                 }
                 if(!next.HasExited){Report("startup-unconfirmed");return 3;}
             }
             // A process still running must never be stopped or overwritten.
             if(!OtherInstance()){
-                Restore();using(Restart()){}Report("restored");
+                bool free;
+                gate=new EventWaitHandle(false,EventResetMode.ManualReset,InstalledHub.LockName,out free);
+                restarting=false;Restore();changed=false;
+                gate.Dispose();gate=null;
+                using(Restart())restarting=true;
+                Report("restored");
             }else Report("startup-unconfirmed");
             return 3;
         }catch(Exception){
@@ -172,7 +224,15 @@ static class InstallUpdate {
                         if(gate!=null){gate.Dispose();gate=null;}
                         using(Restart()){}Report("restored");
                     }
-                }catch(Exception){Report("recovery-needed");}
+                }catch(Exception){
+                    // A mix of two versions must not be started. Without Hub this window is the only way to say so.
+                    Report("recovery-needed");
+                    if(gate!=null){gate.Dispose();gate=null;}
+                    MessageBoxW(IntPtr.Zero,"NovaHub 更新到 "+newVersion+" 沒有完成，程式可能沒有完全還原，所以沒有重新啟動。\n"+
+                        "請重新執行 NovaHub 安裝檔。你的訊息和設定沒有變更。\n\nThe update to "+newVersion+" did not finish and the previous version may not be "+
+                        "fully restored, so Hub was not started. Run the NovaHub installer again. Your messages and settings were not changed.",
+                        "NovaHub",0x30);
+                }
             }
             return 1;
         }finally{if(gate!=null)gate.Dispose();}

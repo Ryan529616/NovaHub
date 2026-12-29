@@ -7,7 +7,7 @@ import SocialText from './SocialText.vue'
 const props=defineProps({items:{type:Array,required:true},english:Boolean,thread:Boolean,canPrepare:Boolean,demo:Boolean})
 const emit=defineEmits(['close','prepare'])
 const tr=(zh,en)=>props.english?en:zh
-const platforms={instagram:'Instagram',messenger:'Messenger',threads:'Threads',line:'LINE'}
+const platforms={discord:'Discord',telegram:'Telegram',instagram:'Instagram',messenger:'Messenger',threads:'Threads',line:'LINE'}
 const choices=computed(()=>[
   ['summary',tr('整理重點','Summarize')],['reply',tr('擬回覆','Draft a reply')],['plans',tr('找約定','Find plans')]
 ])
@@ -56,6 +56,8 @@ defineExpose({clear})
 // copy an edited draft after a receipt or its reviewed text has changed.
 watch(preview,()=>{if(editing.value)revise()},{flush:'sync'})
 watch(()=>props.thread,clear)
+// With one message there is nothing to choose between.
+watch(()=>props.items.length===1?props.items[0].key:'',key=>{if(key)chosen.value=[key]},{immediate:true})
 watch(ordered,items=>{
   if(items.length!==chosen.value.length)chosen.value=items.map(i=>i.key)
 })
@@ -123,7 +125,7 @@ function saveEvent(){
           <span class="receipt-copy">
             <span class="origin"><strong class="crop"><SocialText :text="item.title||platforms[item.source]"/></strong>
               <small>{{platforms[item.source]}} · {{stamp(item)}}</small></span>
-            <span class="preview"><SocialText :text="receiptText(item)||tr('只有數量，沒有內文','No message text')"/></span>
+            <span class="preview"><template v-if="item.archivedWeb&&item.mine">{{tr('我','Me')}} · </template><SocialText :text="receiptText(item)||tr('只有數量，沒有內文','No message text')"/></span>
           </span>
         </label>
         <button v-if="available.length>visible.length" type="button" class="quiet" @click="displayLimit+=20">{{tr('顯示更多','Show more')}}</button>

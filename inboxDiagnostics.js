@@ -21,6 +21,13 @@ export function sourceReport(packet,id,now,online=true){
     retained:saved.length,limit:number(usage.limit),removed:number(usage.removed),
     oldest:known.length?Math.min(...known):0,newest:known.length?Math.max(...known):0,
     individual,countOnly,partial,preview:Math.max(0,saved.length-individual-countOnly)}
+  if(id==='instagram'||id==='messenger'){
+    const local=saved.flatMap(i=>i.exchanges||[])
+    report.localMessages=local.length
+    report.waiting=local.filter(m=>m.mine&&['unknown','submitted'].includes(m.delivery)).length
+    report.receipts=local.filter(m=>m.mine&&['accepted','delivered','read'].includes(m.delivery)).length
+    report.incoming=local.filter(m=>!m.mine).length
+  }
   if(id==='messenger'){
     report.discarded=number(packet.messengerSync?.discarded)
     report.watching=!!packet.messengerSync?.watching

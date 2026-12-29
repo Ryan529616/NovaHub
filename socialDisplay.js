@@ -37,7 +37,7 @@ const clock=new Intl.DateTimeFormat('zh-TW',{hour:'2-digit',minute:'2-digit',hou
 const calendar=new Intl.DateTimeFormat('zh-TW',{month:'long',day:'numeric',weekday:'short'})
 export const conversationId=item=>item.conversation?item.source+'/'+item.conversation:''
 // Unrouted receipts stay separate, including identically named senders.
-export const inboxId=item=>conversationId(item)||'receipt/'+item.source+'/'+item.key
+export const inboxId=item=>conversationId(item)||'receipt/'+item.source+'/'+(item.anchorKey||item.key)
 export const inboxText=item=>item.lineBody||item.messengerBody||item.igBody||notificationText(item)||''
 export function inboxGroups(ordered,{unreadOnly=false,query='',now=new Date()}={}){
   const groups=new Map(),matches=new Map(),term=query.trim().toLocaleLowerCase()

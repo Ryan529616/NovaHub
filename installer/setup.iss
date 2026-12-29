@@ -8,13 +8,14 @@
   #define Id "{B7E1D3C4-2F0A-4C59-9D3E-6A6B1C8F4E17}"
 #endif
 #ifndef Link
-  #define Link "Agent Hub"
+  #define Link "NovaHub"
+  #define PreviousLink "Agent Hub"
 #endif
 [Setup]
 AppId={{#Id}
-AppName=Agent Hub
+AppName=NovaHub
 AppVersion={#Version}
-AppVerName=Agent Hub {#Version}
+AppVerName=NovaHub {#Version}
 AppPublisher=Ryan529616
 AppPublisherURL=https://github.com/Ryan529616/agent-hub
 AppSupportURL=https://github.com/Ryan529616/agent-hub/issues
@@ -35,7 +36,7 @@ RedirectionGuard=no
 WizardStyle=modern
 SetupIconFile=..\HubDesktop\orbit.ico
 UninstallDisplayIcon={app}\HubDesktop\AgentHub.exe
-UninstallDisplayName=Agent Hub
+UninstallDisplayName=NovaHub
 OutputDir={#Out}
 OutputBaseFilename=Agent-Hub-{#Version}-setup
 Compression=lzma2/max
@@ -52,16 +53,19 @@ en.Desktop=Put an icon on the desktop
 zh.Desktop=在桌面放一個圖示
 en.Startup=Start in the notification area when I sign in to Windows
 zh.Startup=登入 Windows 時自動在右下角啟動
-en.Start=Open Agent Hub
-zh.Start=打開 Agent Hub
-en.StillOpen=Agent Hub is still open. Right-click its icon at the bottom right of the screen, choose “退出”, and then select Retry.
-zh.StillOpen=Agent Hub 還開著。在螢幕右下角的圖示上按右鍵退出，再按「重試」。
-en.DeleteData=Also delete your conversations, sign-ins and settings?%n%nThey are in %1.%n%nChoose No to keep them for the next time you install Agent Hub.
-zh.DeleteData=對話、登入狀態和設定也要一起刪掉嗎？%n%n它們放在 %1。%n%n選「否」就留著，下次安裝 Agent Hub 還在。
+en.Start=Open NovaHub
+zh.Start=打開 NovaHub
+en.StillOpen=NovaHub is still open. Right-click its icon at the bottom right of the screen, choose “退出”, and then select Retry.
+zh.StillOpen=NovaHub 還開著。在螢幕右下角的圖示上按右鍵退出，再按「重試」。
+en.DeleteData=Also delete your conversations, sign-ins and settings?%n%nThey are in %1.%n%nChoose No to keep them for the next time you install NovaHub.
+zh.DeleteData=對話、登入狀態和設定也要一起刪掉嗎？%n%n它們放在 %1。%n%n選「否」就留著，下次安裝 NovaHub 還在。
 en.Strange=There are other files in this folder. Choose an empty folder, or one that does not exist yet.
 zh.Strange=這個資料夾裡有別的檔案。請選空的資料夾，或還不存在的資料夾。
-en.WebView=Agent Hub needs Microsoft Edge WebView2, which this computer does not have.%n%nOpen Microsoft's download page?
-zh.WebView=Agent Hub 需要 Microsoft Edge WebView2，這台電腦還沒有。%n%n要打開 Microsoft 的下載頁嗎？
+en.WebView=NovaHub needs Microsoft Edge WebView2, which this computer does not have.%n%nOpen Microsoft's download page?
+zh.WebView=NovaHub 需要 Microsoft Edge WebView2，這台電腦還沒有。%n%n要打開 Microsoft 的下載頁嗎？
+
+en.NameTaken=A NovaHub shortcut already points to another app. Rename that shortcut and try again.
+zh.NameTaken=已有名為 NovaHub 的捷徑指向其他程式。請先將該捷徑重新命名，再試一次。
 
 [Messages]
 en.SelectTasksLabel2=Choose what else to do, and then select Install.
@@ -165,6 +169,41 @@ begin
   if not Result then MsgBox(CustomMessage('Strange'), mbError, MB_OK);
 end;
 
+{ The installer, shortcuts and updater must all point at the same installation.
+  Leave links belonging to other applications alone, including namesakes. }
+function OurShortcut(const FileName: String): Boolean;
+var Shell, Shortcut: Variant;
+begin
+  Result := False;
+  if not FileExists(FileName) then exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(FileName);
+    Result := CompareText(Shortcut.TargetPath, ExpandConstant('{app}\HubDesktop\AgentHub.exe')) = 0;
+  except
+    Result := False;
+  end;
+end;
+
+function NameTaken(const Folder: String): Boolean;
+var FileName: String;
+begin
+  FileName := ExpandConstant(Folder + '\{#Link}.lnk');
+  Result := FileExists(FileName) and not OurShortcut(FileName);
+end;
+
+#ifdef PreviousLink
+procedure RetireShortcut(const Folder: String);
+var OldName, NewName: String;
+begin
+  OldName := ExpandConstant(Folder + '\{#PreviousLink}.lnk');
+  NewName := ExpandConstant(Folder + '\{#Link}.lnk');
+  if OurShortcut(OldName) and (OurShortcut(NewName) or
+    ((Folder = '{userstartup}') and not WizardIsTaskSelected('startup'))) then
+    DeleteFile(OldName);
+end;
+#endif
+
 { The last page before the files are copied: its button says so. }
 procedure CurPageChanged(Page: Integer);
 begin
@@ -173,6 +212,11 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  if NameTaken('{autoprograms}') or NameTaken('{userstartup}') or
+     (WizardIsTaskSelected('desktop') and NameTaken('{autodesktop}')) then begin
+    Result := CustomMessage('NameTaken');
+    exit;
+  end;
   if Strange(ExpandConstant('{app}')) then begin
     Result := CustomMessage('Strange');
     exit;
@@ -192,6 +236,13 @@ end;
 procedure CurStepChanged(Step: TSetupStep);
 var Code: Integer;
 begin
+#ifdef PreviousLink
+  if (Step = ssPostInstall) and Update then begin
+    RetireShortcut('{autoprograms}');
+    RetireShortcut('{autodesktop}');
+    RetireShortcut('{userstartup}');
+  end;
+#endif
   if (Step = ssPostInstall) and not WizardSilent and not HasWebView then
     if MsgBox(CustomMessage('WebView'), mbConfirmation, MB_YESNO) = IDYES then
       ShellExec('open', 'https://go.microsoft.com/fwlink/p/?LinkId=2124703', '', '', SW_SHOWNORMAL, ewNoWait, Code);

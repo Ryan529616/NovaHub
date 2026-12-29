@@ -41,7 +41,7 @@ export function highlightParts(text,query,snippet=false){
   return parts
 }
 
-export function searchMessages(ordered,{query,source='',tab='all',days=0,now=new Date(),captions=new Map()}){
+export function searchMessages(ordered,{query,source='',tab='all',days=0,direction='',now=new Date(),captions=new Map()}){
   const terms=tokens(query)
   if(!terms.length)return []
   const floor=new Date(now.getFullYear(),now.getMonth(),now.getDate()-days+1).getTime()
@@ -52,16 +52,20 @@ export function searchMessages(ordered,{query,source='',tab='all',days=0,now=new
     const item=row.item
     if(source&&item.source!==source||!!item.ignored!==(tab==='ignored')||
        tab==='unread'&&!item.unread||tab==='later'&&!(item.remindAt>0))continue
+    if(direction==='sent'&&(!item.mine||['unknown','submitted','unsent','checked'].includes(item.delivery))||
+       direction==='received'&&item.mine)continue
     const name=fold(item.title)
     const matches=text=>{
       const body=fold(text)
       return terms.every(t=>name.includes(t)||body.includes(t))
     }
     // A transient LINE list caption may be outgoing. It is never saved or used as an incoming hit.
-    const caption=tab==='unread'?null:captions.get(item.key)
+    const caption=tab==='unread'||direction?null:captions.get(item.key)
     const base=inboxId(item)
-    if(inRange(row.day)&&matches(instagramCount(item)?'':inboxText(item))){
-      hits.push({id:base,item,hit:item.key,at:row.time||row.day,dayOnly:!row.time,unread:Number(!!item.unread)})
+    const body=instagramCount(item)?'':inboxText(item)
+    const quoteHit=!!item.localEvent&&!!item.quote&&!matches(body)&&matches(body+' '+item.quote)
+    if(inRange(row.day)&&(quoteHit||matches(body))){
+      hits.push({id:base,item,quoteHit,hit:item.key,at:row.time||row.day,dayOnly:!row.time,unread:Number(!!item.unread)})
     }else if(caption&&inRange(caption.at)&&matches(caption.text)){
       hits.push({id:base,item:{...item,listCaption:caption},hit:item.key,at:caption.at,dayOnly:caption.dayOnly,caption:true,unread:0})
     }

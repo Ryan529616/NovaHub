@@ -39,6 +39,10 @@ async function copy(){
       <dt>{{tr('本機留存 / 上限','Saved / limit')}}</dt><dd>{{info.retained}} / {{info.limit||'—'}}</dd>
       <dt>{{tr('最早有日期的紀錄','Oldest dated entry')}}</dt><dd>{{stamp(info.oldest)}}</dd>
       <dt>{{tr('逐則 / 預覽 / 僅數量','Individual / preview / count only')}}</dt><dd>{{info.individual}} / {{info.preview}} / {{info.countOnly}}</dd>
+      <template v-if="info.localMessages!=null">
+        <dt>{{tr('另存的對話紀錄 / 其中來訊','Saved chat rows / incoming')}}</dt><dd>{{info.localMessages}} / {{info.incoming}}</dd>
+        <dt>{{tr('有平台回條 / 待核對','Platform receipts / pending')}}</dt><dd>{{info.receipts}} / {{info.waiting}}</dd>
+      </template>
       <template v-if="source==='instagram'"><dt>{{tr('本次補回的內容','Text recovered this session')}}</dt><dd>{{info.backfilled}}</dd></template>
       <template v-if="source==='line'"><dt>{{tr('待同步 / 未完整核對','Pending / incomplete')}}</dt><dd>{{info.pending}} / {{info.partial}}</dd></template>
       <template v-if="source==='messenger'"><dt>{{tr('未採用的列表事件','Discarded list events')}}</dt><dd>{{info.discarded}}</dd></template>

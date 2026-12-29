@@ -133,7 +133,7 @@ defineExpose({back,done})
       </template>
       <template v-else-if="stats">
         <h3>{{mode==='read'?tr('清理 '+stats.removable+' 筆已讀預覽？','Clear '+stats.removable+' read previews?'):tr('清理頭像快取？','Clear cached photos?')}}</h3>
-        <p>{{mode==='read'?tr('本機清理無法復原。保留未讀、釘選、靜音、提醒、忽略及手動保留的預覽。','This cannot be undone. Unread, pinned, muted, scheduled, ignored and explicitly kept previews stay here.'):tr('僅清理這個來源的本機頭像。下次同步時會重新載入。','Only cached photos for this source will be removed. They may reload on the next sync.')}}</p>
+        <p>{{mode==='read'?tr('本機清理無法復原。保留有草稿、已存對話或傳送紀錄、未讀、釘選、靜音、提醒、忽略及手動保留的預覽。','This cannot be undone. Previews with drafts, saved chats or send records, and unread, pinned, muted, scheduled, ignored or explicitly kept previews stay here.'):tr('僅清理這個來源的本機頭像。下次同步時會重新載入。','Only cached photos for this source will be removed. They may reload on the next sync.')}}</p>
         <footer><button class="action" :disabled="!!busy" @click="back">{{tr('取消','Cancel')}}</button><button class="action danger" :disabled="disabled" @click="clean">{{tr('確認清理','Confirm cleanup')}}</button></footer>
       </template>
     </div>

@@ -71,7 +71,7 @@ export function errText(key){
     friend:['沒有這個帳號或不能加自己','Account unavailable'],already:['已送過邀請或已經是好友','Already connected or pending'],
     inuse:['請先修改使用此連線的助手','Change the agents using this connection first'],
     secret:['請提供 API 金鑰','API key required'],probe:['無法讀取模型清單，請檢查服務與權限','Could not list models. Check access.'],
-    hubOffline:['私人工作區未連線，請重新開啟 Agent Hub','Private workspace is unavailable. Restart Agent Hub.'],
+    hubOffline:['私人工作區未連線，請重新開啟 NovaHub','Private workspace is unavailable. Restart NovaHub.'],
     hubRejected:['私人工作區 未接受這次操作，請更新資料後確認','Private workspace rejected this action. Refresh to check.'],
     hubUnknown:['無法確認投遞，請先到私人工作區 查看，避免重送','Delivery unclear. Check the private workspace before retrying.'],
     passive:['這個頻道只保存資料，請使用交叉討論頻道','This channel does not deliver messages. Choose a discussion channel.'],

@@ -1,7 +1,7 @@
 // Speaks MCP Apps with one added page. The page asks, the Hub decides: it only ever reaches its own server.
 export const PROTOCOL='2026-01-26'
 export const DISPLAY=['fullscreen']
-// Agent Hub's own word in the host context. A hidden frame keeps its size, so a page cannot tell by itself that nobody sees it.
+// NovaHub's own word in the host context. A hidden frame keeps its size, so a page cannot tell by itself that nobody sees it.
 export const MARK='io.github.ryan529616.agent-hub'
 
 export function bridge({post,call,open,context,result}){
@@ -10,7 +10,7 @@ export function bridge({post,call,open,context,result}){
   const tell=(method,params)=>send({method,params})
   const refuse=(id,code,message)=>send({id,error:{code,message}})
   const answers={
-    'ui/initialize':()=>({protocolVersion:PROTOCOL,hostInfo:{name:'Agent Hub',version:'1'},hostCapabilities:{openLinks:{},serverTools:{}},hostContext:context()}),
+    'ui/initialize':()=>({protocolVersion:PROTOCOL,hostInfo:{name:'NovaHub',version:'1'},hostCapabilities:{openLinks:{},serverTools:{}},hostContext:context()}),
     ping:()=>({}),
     'tools/call':p=>call(String(p.name),p.arguments||{}),
     'ui/open-link':p=>{if(!open(p.url))throw Error('這個連結不能開啟');return {}},

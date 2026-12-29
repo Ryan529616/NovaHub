@@ -5,6 +5,30 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Security.Principal;
 
+// The update helper leaves its result in one small file, usually while no Hub is running to show it.
+static class InstallResult {
+    sealed class Entry {public string from{get;set;} public string to{get;set;} public string state{get;set;} public string at{get;set;}}
+    // A line for the update menu, or null. Every result is handed out once.
+    internal static string Unseen(string folder){
+        try{
+            string seen=Path.Combine(folder,"last-install-seen");
+            var last=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Entry>(File.ReadAllText(Path.Combine(folder,"last-install.json")));
+            if(last==null||String.IsNullOrEmpty(last.at)||File.Exists(seen)&&File.ReadAllText(seen)==last.at)return null;
+            HubRelease.Parse(last.from);HubRelease.Parse(last.to);
+            string text;
+            switch(last.state){
+                case "installed":text="已從 "+last.from+" 更新到 "+last.to;break;
+                case "restored":text="上次更新到 "+last.to+" 未完成 · 已還原 "+last.from;break;
+                case "shutdown-unconfirmed":text="上次未更新到 "+last.to+" · Hub 沒有及時結束";break;
+                case "startup-unconfirmed":text="已安裝 "+last.to+" · 當時未確認啟動完成";break;
+                default:text="上次更新到 "+last.to+" 未完成 · 請重新執行安裝檔";break;
+            }
+            File.WriteAllText(seen,last.at);
+            return text;
+        }catch(Exception){return null;}
+    }
+}
+
 // All state transitions run on the desktop UI thread. Network reads and hashing do not.
 sealed class DesktopUpdates : IDisposable {
     readonly Service service;
@@ -15,6 +39,7 @@ sealed class DesktopUpdates : IDisposable {
     readonly ToolStripMenuItem enabled=new ToolStripMenuItem("閒置時自動更新");
     readonly ToolStripMenuItem check=new ToolStripMenuItem("立即檢查更新");
     readonly ToolStripMenuItem info=new ToolStripMenuItem("尚未檢查"){Enabled=false};
+    readonly ToolStripMenuItem last=new ToolStripMenuItem(){Enabled=false,Visible=false};
     readonly ContextMenuStrip menu;
     readonly Stopwatch hidden=Stopwatch.StartNew();
     readonly string current;
@@ -35,7 +60,8 @@ sealed class DesktopUpdates : IDisposable {
             HubRelease.Parse(version);
             current=version;
             var group=new ToolStripMenuItem("軟體更新 · "+current);
-            group.DropDownItems.AddRange(new ToolStripItem[]{info,check,enabled});
+            group.DropDownItems.AddRange(new ToolStripItem[]{last,info,check,enabled});
+            group.DropDownOpening+=delegate{last.Text=InstallResult.Unseen(InstalledHub.Folder);last.Visible=!String.IsNullOrEmpty(last.Text);};
             menu.Items.Insert(2,group);
             enabled.Checked=File.Exists(InstalledHub.Flag);
             check.Click+=delegate{Tick(true);};

@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "sample.notebook",
+  "name": "Notebook",
+  "kind": "agent",
+  "runtime": "python",
+  "version": "1.0.0",
+  "description": "本機規則式清單助手，整理你輸入的文字，不呼叫模型。",
+  "capabilities": [
+    "reply"
+  ]
+}

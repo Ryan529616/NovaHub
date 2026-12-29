@@ -8,6 +8,123 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Web.Script.Serialization;
 
+using System.Windows.Forms;
+using System.Threading.Tasks;
+using Microsoft.Web.WebView2.Core;
+// Runs only from the -Test assembly with a disposable profile and local HTML.
+sealed partial class SocialSignIn {
+    sealed class DockTest: Form{
+    protected override bool ShowWithoutActivation{get{return true;}}
+    }
+    static void Assert(bool ok,string msg){if(!ok)throw new Exception(msg);}
+    internal static int TestOfflinePanel(){
+        var parent=new DockTest{ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Location=new Point(-12000,-12000),ClientSize=new Size(2400,960)};
+        int result=1;
+        parent.Shown+=async delegate{
+            try{
+                Assert(!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("AGENT_HUB_HOME")),"require isolated test home");
+                var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Environment.GetEnvironmentVariable("AGENT_HUB_HOME"),"offline"));
+                foreach(var source in new[]{"instagram","messenger"}){
+                    var session=new DirectReview{title="Fictional Sam",owner="fake"};
+                    string url=source=="instagram"?"https://www.instagram.com/direct/t/11111/":"https://www.facebook.com/messages/t/11111/";
+                    using(var panel=new SocialSignIn(source,source,SystemIcons.Application,url,"Fixture draft",session)){
+                        // Prevent Shown or BeginInvoke from opening the platform.
+                        panel.opening=true;
+                        Rectangle area=Rectangle.Empty;
+                        Action arrange=()=>area=panel.ArrangeReview(true);
+                        panel.DockReview(parent,arrange);
+                        await Task.Delay(80);
+                        Assert(panel.Visible&&panel.Parent==parent&&!panel.TopLevel&&panel.Docked,"embedded");
+                        Assert(area.Width>0&&panel.Left==area.Right&&panel.Right==parent.ClientSize.Width,"side bounds");
+                        var page=panel.page;
+                        var ctrl=await env.CreateCoreWebView2ControllerAsync(page.Handle);
+                        panel.controller=ctrl;
+                        ctrl.Bounds=page.ClientRectangle;
+                        var web=ctrl.CoreWebView2;
+                        web.Settings.AreHostObjectsAllowed=false;web.Settings.IsWebMessageEnabled=false;
+                        int external=0;
+                        web.NavigationStarting+=(o,e)=>{if(e.Uri.StartsWith("http",StringComparison.OrdinalIgnoreCase)){e.Cancel=true;external++;}};
+                        var nav=new TaskCompletionSource<bool>();
+                        web.NavigationCompleted+=(o,e)=>nav.TrySetResult(e.IsSuccess);
+                        web.NavigateToString("<html><title>Fictional only</title><body><textarea>keep me</textarea></body></html>");
+                        await Task.WhenAny(nav.Task,Task.Delay(7000));
+                        Assert(nav.Task.IsCompleted&&nav.Task.Result&&page.Height>200,"offline controller");
+                        var buttons=panel.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<Button>()).ToList();
+                        var send=buttons.Single(b=>b.Text.Contains("確認並送出"));
+                        var box=panel.approve;
+                        Assert(!send.Enabled&&!box.Enabled,"approval starts off");
+                        buttons.Single(b=>b.Text=="展開").PerformClick();
+                        Assert(area.Width==0&&panel.Width==2400,"expand");
+                        buttons.Single(b=>b.Text=="並排").PerformClick();
+                        int epoch=panel.navigation;
+                        buttons.Single(b=>b.Text=="收合").PerformClick();
+                        Assert(!panel.Visible&&!ctrl.IsVisible&&area.Top>0&&area.Width==2400,"fold");
+                        Assert(panel.navigation>epoch,"stale approval invalidated");
+                        var back=panel.resume;
+                        back.PerformClick();
+                        Assert(panel.Visible&&ctrl.IsVisible&&area.Width>0,"resume");
+                        parent.ClientSize=new Size(720,640);arrange();
+                        Assert(area.Width==0&&panel.Width==720&&page.Height>=160,"narrow");
+                        panel.ArrangeReview(false);Assert(!ctrl.IsVisible,"tray");
+                        parent.ClientSize=new Size(2400,960);arrange();
+                        Assert(await web.ExecuteScriptAsync("document.querySelector('textarea').value")=="\"keep me\""&&external==0,"draft retained, no external navigation");
+                        bool? paused=null;
+                        panel.PauseChanged=on=>paused=on;panel.awayLimit=0;
+                        panel.ArrangeReview(false);panel.LetGo();
+                        for(int n=0;n<80&&paused==null;n++)await Task.Delay(100);
+                        Assert(paused==true&&panel.Paused&&!panel.IsDisposed,"a hidden chat with text in it stays, and says so");
+                        arrange();Assert(paused==false&&!panel.Paused,"coming back ends the pause");
+                        bool closed=false;panel.FormClosed+=(o,e)=>closed=true;
+                        buttons.Single(b=>b.Text=="關閉對話").PerformClick();
+                        Assert(closed&&back.IsDisposed&&panel.controller==null,"close and release");
+                        Console.WriteLine("PASS "+source+" real embedded WinForms/WebView2 with offline HTML, side, expand, fold, resume, tray, narrow, draft, disposal");
+                    }
+                }
+                result=0;
+            }catch(Exception e){Console.WriteLine(e.ToString());}
+            finally{parent.Close();}
+        };
+        Application.Run(parent);
+        return result;
+    }
+    // No browser and nothing on screen: only the rules for a chat that was left folded or in the tray.
+    internal static void CheckLetGo(){
+        Exception error=null;
+        // Forms install their own synchronization context, so they get their own thread.
+        var thread=new System.Threading.Thread(()=>{
+            try{
+                using(var parent=new Form{ShowInTaskbar=false,ClientSize=new Size(1600,900)}){
+                    var handle=parent.Handle;
+                    foreach(bool held in new[]{false,true}){
+                        bool hold=held;
+                        var session=new DirectReview{title="Fictional Sam",owner="fake",unsettled=()=>hold};
+                        var panel=new SocialSignIn("messenger","Messenger",SystemIcons.Application,"https://www.facebook.com/messages/t/11111/","",session);
+                        panel.opening=true;
+                        handle=panel.Handle;
+                        var pauses=new List<bool>();
+                        panel.PauseChanged=on=>pauses.Add(on);
+                        bool closed=false;panel.FormClosed+=(o,e)=>closed=true;
+                        panel.DockReview(parent,()=>panel.ArrangeReview(true));
+                        panel.awayLimit=0;
+                        panel.LetGo();Assert(!closed&&pauses.Count==0,"a chat in view is left alone");
+                        panel.awayLimit=600000;panel.ArrangeReview(false);
+                        panel.LetGo();Assert(!closed&&pauses.Count==0,"ten minutes first");
+                        panel.awayLimit=0;panel.LetGo();
+                        Assert(closed!=held&&panel.Paused==held&&pauses.Count==(held?1:0),"closes when nothing is unsent, else pauses");
+                        if(!held)continue;
+                        panel.LetGo();Assert(pauses.Count==1,"says it once");
+                        panel.ArrangeReview(true);Assert(!panel.Paused&&!pauses.Last(),"coming back ends the pause");
+                        hold=false;panel.ArrangeReview(false);panel.LetGo();
+                        Assert(closed,"closes after the send is settled");
+                    }
+                }
+            }catch(Exception e){error=e;}
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);thread.Start();thread.Join();
+        if(error!=null)throw error;
+    }
+}
+
 static class SocialNotificationsTest {
     static void Check(bool pass,[System.Runtime.CompilerServices.CallerLineNumber]int line=0){
         if(!pass){Console.Error.WriteLine("Failure at line "+line);throw new Exception("Social notification regression at "+line);}
@@ -16,6 +133,224 @@ static class SocialNotificationsTest {
         var j=new JavaScriptSerializer();
         var packet=j.Deserialize<System.Collections.Generic.Dictionary<string,object>>(j.Serialize(f.Packet(false)));
         return j.ConvertToType<SocialItem[]>(packet["items"]);
+    }
+    static string DraftCommand(string action,SocialItem item,int version=0,string text=""){
+        return "hub-reply:"+action+":"+Guid.NewGuid().ToString("N")+":"+item.replySlot+":"+version+":"+text;
+    }
+    static void CheckDirectReview(string folder){
+        foreach(int dpi in new[]{96,120,144,192}){
+            var size=new Size(1200*dpi/96,720*dpi/96);
+            var side=SocialSignIn.OwnerArea(size,dpi,false,false);
+            Check(side.Width>=440*dpi/96&&side.Width<=580*dpi/96&&side.Height==size.Height);
+            Check(SocialSignIn.OwnerArea(size,dpi,false,true).Width==0);
+            Check(SocialSignIn.OwnerArea(new Size(740,560),dpi,false,false).Width==0);
+            var back=SocialSignIn.OwnerArea(size,dpi,true,false);
+            Check(back.Top>0&&back.Bottom==size.Height&&back.Width==size.Width);
+        }
+        Console.WriteLine("PASS docked, full-width and collapsed review panels at four DPI scales");
+        var f=new SocialNotifications(folder);
+        var batch=new SocialNotifications.Snapshot();
+        var now=DateTimeOffset.UtcNow;
+        string id="/messages/e2ee/t/123456789";
+        var r=new InboxRow{id=id,title="Sam",preview="fixture"};
+        var x=SocialNotifications.Item("messenger",124,now,new[]{"Sam","fixture"});
+        x.threadKey=NotificationHistory.Key(r);batch.items.Add(x);
+        f.Apply(batch);
+        var changes=new InboxChanges();
+        string account=NotificationHistory.Viewer("messenger","12345678");
+        Action<string,bool> observe=(viewer,twice)=>{
+            var p=new InboxPage{state="ready",ViewerKey=viewer,rows=new List<InboxRow>{r}};
+            if(twice)p.rows.Add(r);
+            f.Accept("messenger",p,changes,b=>{});
+        };
+        observe(account,true);Check(!Notices(f).Single().fbConfirmed);
+        observe(account,false);
+        var first=Notices(f).Single();
+        Check(first.fbConfirmed&&f.Reply(DraftCommand("save",first,0,"draft"),true).result=="ok");
+        var call=DraftCommand("review",first,1,"draft");
+        var result=f.Reply(call,true);
+        Check(result.session!=null&&result.address=="https://www.facebook.com"+id+"/"&&result.session.owner==account);
+        Check(!new JavaScriptSerializer().Serialize(result).Contains("draft"));
+        Check(!SocialSignIn.SameChat(result.address,result.address+"?extra=1"));
+        Check(result.session.apply("history",new List<HistoryLine>{new HistoryLine{id="raw-visible-id",text="history",mine=true,at=now.ToUnixTimeMilliseconds()}}));
+        Check(!result.session.apply("history",new List<HistoryLine>{new HistoryLine{id="raw-visible-id",text="history",mine=true,at=now.ToUnixTimeMilliseconds()}}));
+        Check(!new JavaScriptSerializer().Serialize(f.Packet(false)).Contains("raw-visible-id"));
+        long when=now.ToUnixTimeMilliseconds();
+        Func<string,List<HistoryLine>> proof=raw=>new List<HistoryLine>{new HistoryLine{id=raw}};
+        Func<string,string,List<HistoryLine>> echo=(raw,state)=>new List<HistoryLine>{
+            new HistoryLine{id=raw,mine=true,text="draft",at=when,delivery=state}};
+        Func<List<HistoryLine>> saved=()=>{
+            var j=new JavaScriptSerializer();
+            var packet=j.Deserialize<Dictionary<string,object>>(j.Serialize(f.Packet(false)));
+            var row=j.ConvertToType<Dictionary<string,object>[]>(packet["items"]).Single();
+            return j.ConvertToType<List<HistoryLine>>(row["exchanges"]);
+        };
+        for(int page=0;page<3;page++){
+            var window=Enumerable.Range(page*20,24).Select(n=>new HistoryLine{id="fixture-"+n,text="page "+n,replyTo=n==1?"fixture-0":null,at=when}).ToList();
+            Check(result.session.apply("history",window)&&result.session.added==(page==0?24:20));
+            Check(!result.session.apply("history",window)&&result.session.unchanged==24);
+        }
+        Check(saved().Count==65);
+        Check(saved().Single(m=>m.text=="page 1").replyTo==saved().Single(m=>m.text=="page 0").id);
+        Check(!new JavaScriptSerializer().Serialize(f.Packet(false)).Contains("fixture-0"));
+        f.ResetSource("messenger");
+        f.Accept("messenger",InboxPage.Failed("review"),changes,b=>{});
+        Check(!Notices(f).Single().fbConfirmed);
+        Check(result.session.apply("begin",null)&&!result.session.apply("begin",null));
+        Check(result.session.apply("validate",null)&&!result.session.apply("read",proof("too-early")));
+        Check(result.session.apply("submitted",null)&&Notices(f).Single().sendHeld);
+        f=new SocialNotifications(folder);
+        observe(account,false);
+        var resumed=Notices(f).Single();
+        Check(resumed.sendHeld&&resumed.hasReply);
+        var review=f.Reply(DraftCommand("review",resumed,0,"draft"),true);
+        Check(!review.session.apply("begin",null));
+        Check(review.session.blocked);
+        var pending=saved().Single(m=>m.delivery=="submitted");
+        Check(f.Reply(DraftCommand("resolve",resumed),true).result=="changed");
+        Check(f.Reply(DraftCommand("resolve",resumed,0,"sent:wrong"),true).result=="changed");
+        var release=DraftCommand("resolve",resumed,0,"unsent:"+pending.id);
+        Check(f.Reply(release,false).result=="changed"&&f.Reply(release,true).result=="ok");
+        Check(!review.session.apply("begin",null)&&saved().Any(m=>m.delivery=="unsent"));
+        review=f.Reply(DraftCommand("review",resumed,0,"draft"),true);
+        Check(review.session.apply("begin",null)&&review.session.apply("submitted",null));
+        Check(!review.session.apply("submitted",null)&&!review.session.apply("delivered",null));
+        Check(!review.session.apply("read",proof("raw-visible-id"))&&f.Reply(release,true).result=="changed");
+        Check(review.session.apply("observed",proof("late-id"))&&!review.session.apply("read",proof("wrong-id")));
+        Check(!new JavaScriptSerializer().Serialize(f.Packet(false)).Contains("late-id"));
+        f=new SocialNotifications(folder);
+        observe(account,false);
+        resumed=Notices(f).Single();
+        review=f.Reply(DraftCommand("review",resumed,0,"draft"),true);
+        Check(resumed.sendHeld&&review.session.apply("history",echo("other-id","delivered")));
+        Check(Notices(f).Single().sendHeld&&Notices(f).Single().hasReply);
+        var temp=new NotificationHistory(folder).FileFor("messenger")+".new";
+        Directory.CreateDirectory(temp);
+        try{
+            Check(!review.session.apply("history",echo("late-id","accepted")));
+            Check(Notices(f).Single().sendHeld&&Notices(f).Single().hasReply);
+        }finally{Directory.Delete(temp);}
+        f=new SocialNotifications(folder);
+        observe(account,false);
+        resumed=Notices(f).Single();
+        review=f.Reply(DraftCommand("review",resumed,0,"draft"),true);
+        Check(review.session.apply("history",echo("late-id","accepted"))&&review.session.updated==1);
+        var updated=f.Reply(DraftCommand("review",Notices(f).Single(),1),true).session;
+        Check(updated!=null);
+        for(int page=0;page<18;page++){
+            var window=Enumerable.Range(page*24,24).Select(n=>new HistoryLine{id="cap-"+n,text="capacity "+n,at=when}).ToList();
+            Check(updated.apply("history",window));
+        }
+        Check(saved().Count==480&&updated.full>0);
+        Check(updated.apply("history",echo("late-id","delivered").Concat(echo("extra","accepted")).ToList())&&updated.full==1);
+        Check(updated.apply("history",echo("late-id","read")));
+        Check(!updated.apply("history",echo("late-id","accepted"))&&saved().Count(m=>m.delivery=="read")==1);
+        Check(!updated.apply("history",echo("late-id","read").Concat(echo("late-id","read")).ToList()));
+        Console.WriteLine("PASS overlapping history pages, exact manual release, disk rollback, delayed receipt after restart and no downgrade");
+        var done=Notices(f).Single();
+        Check(!done.sendHeld&&!done.hasReply);
+        Check(f.Reply(DraftCommand("save",done,1,"draft"),true).result=="ok");
+        Check(!f.Reply(DraftCommand("review",done,2,"draft"),true).session.apply("begin",null));
+        Check(f.Reply(DraftCommand("save",done,2,"manual check"),true).result=="ok");
+        var manual=f.Reply(DraftCommand("review",done,3,"manual check"),true).session;
+        Check(manual.apply("begin",null));
+        string manualId=saved().Single(m=>m.delivery=="unknown").id;
+        Check(f.Reply(DraftCommand("save",done,3,"next draft"),true).result=="ok");
+        Check(!manual.apply("validate",null));
+        Check(f.Reply(DraftCommand("resolve",done,4,"sent:"+manualId),true).result=="ok");
+        Check(f.Reply(DraftCommand("load",done),true).text=="next draft"&&saved().Any(m=>m.delivery=="manual"));
+        observe(NotificationHistory.Viewer("messenger","99999999"),false);
+        Check(f.AccountMismatch("messenger")&&Notices(f).Single().replySlot==null&&f.Command("recheck-messenger"));
+        Check(!Notices(f).Single().fbConfirmed&&f.Reply(DraftCommand("review",done,2,"draft"),true).address==null);
+        observe(account,false);
+        f.Accept("messenger",InboxPage.Failed("offline"),changes,b=>{});
+        Check(!Notices(f).Single().fbConfirmed);
+        Check(!DirectReview.Script().Contains("fetch("));
+        Check(f.Command("toggle:messenger"));
+        Console.WriteLine("PASS Messenger exact personal route, viewer mismatch, dedup, encrypted crash hold, one-use approval and confirmed status");
+    }
+    static void CheckSnapshotLock(string folder){
+        string file=Path.Combine(folder,"fake-snapshot"),temp=file+".new";
+        File.WriteAllText(file,"old");File.WriteAllText(temp,"new");
+        bool failed=false;
+        using(var held=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)){
+            try{NotificationHistory.CommitSnapshot(temp,file);}
+            catch(IOException){failed=true;}
+        }
+        Check(failed&&File.ReadAllText(file)=="old"&&File.ReadAllText(temp)=="new");
+        using(var held=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)){
+            var release=new System.Threading.Thread(()=>{System.Threading.Thread.Sleep(20);held.Dispose();});
+            release.Start();
+            try{NotificationHistory.CommitSnapshot(temp,file);}finally{release.Join();}
+        }
+        Check(!File.Exists(temp)&&File.ReadAllText(file)=="new");
+        File.Delete(file);
+        Console.WriteLine("PASS snapshot replacement after a short sharing conflict, long conflict preserves the old file");
+    }
+    static void CheckReplies(string folder){
+        var feed=new SocialNotifications(folder);
+        var clock=DateTimeOffset.UtcNow.AddMinutes(1);
+        var batch=new SocialNotifications.Snapshot();
+        int n=0;
+        foreach(var source in SocialNotifications.Sources){
+            foreach(var id in new[]{"first","second"}){
+                var x=SocialNotifications.Item(source,(uint)++n,clock.AddSeconds(n),new[]{"Sam","preview "+n});
+                x.threadKey=NotificationHistory.Key(new InboxRow{id=id});
+                batch.items.Add(x);
+            }
+        }
+        feed.Apply(batch);
+        var shown=Notices(feed);
+        Check(shown.Length==8&&shown.All(i=>!i.hasReply)&&shown.Select(i=>i.replySlot).Distinct().Count()==8);
+        const string body="local only:1\nsocial:open:untrusted\n週末見 ☕";
+        string old=DraftCommand("save",shown[0],0,"changed");
+        foreach(var i in shown){
+            var save=feed.Reply(DraftCommand("save",i,0,body+i.key),true);
+            Check(save.result=="ok"&&save.version==1&&save.text==null);
+            Check(feed.Reply(DraftCommand("load",i),true).text==body+i.key);
+            Check(feed.Reply(DraftCommand("load",i),false).text==null);
+            Check(feed.Reply(DraftCommand("review",i,1,body+i.key),true).address==null);
+        }
+        Check(feed.Reply(old,true).result=="changed");
+        Check(feed.Reply("hub-reply:save:bad",true)==null);
+        Check(feed.Reply(DraftCommand("save",shown[0],1,new String('a',2001)),true).result=="invalid");
+        Check(feed.Reply(DraftCommand("save",shown[0],1,"a\0b"),true).result=="invalid");
+        Check(!SocialNotifications.ValidReply("a\ud800"));
+        var serializer=new JavaScriptSerializer();
+        Check(!serializer.Serialize(feed.Packet(false)).Contains("local only")&&feed.Unread==8);
+        Check(!serializer.Serialize(feed.StorageUsage()).Contains("local only"));
+        foreach(var s in SocialNotifications.Sources)
+            Check(!Encoding.UTF8.GetString(File.ReadAllBytes(new NotificationHistory(folder).FileFor(s))).Contains("local only"));
+        feed=new SocialNotifications(folder);
+        Check(feed.Reply(old,true).result=="changed");
+        foreach(var i in Notices(feed))Check(i.hasReply&&feed.Reply(DraftCommand("load",i),true).text==body+i.key);
+        var one=Notices(feed).First(i=>i.source=="line");
+        Check(feed.Command("read")&&feed.Unread==0);
+        Check(feed.Reply(DraftCommand("save",one,0,""),false).result=="ok");
+        var packet=serializer.Deserialize<Dictionary<string,object>>(serializer.Serialize(feed.Packet(false)));
+        Check(feed.Clean("read","line",(int)packet["revision"])=="ok");
+        var left=Notices(new SocialNotifications(folder));
+        Check(left.Length==7&&left.All(i=>i.hasReply)&&!left.Any(i=>i.key==one.key));
+        var last=Notices(feed).Single(i=>i.source=="line");
+        var tmp=new NotificationHistory(folder).FileFor("line")+".new";
+        Directory.CreateDirectory(tmp);
+        Check(feed.Reply(DraftCommand("save",last,0,"write failure"),true).result=="storage");
+        Check(feed.Reply(DraftCommand("load",last),true).text==body+last.key);
+        Directory.Delete(tmp);
+        Check(feed.Reply(DraftCommand("save",last,0,"retry"),true).version==1);
+        Check(feed.Command("rule:ignore:"+last.key));
+        Check(feed.Reply(DraftCommand("load",last),true).text==null);
+        Check(feed.Command("toggle:line")&&!Notices(new SocialNotifications(folder)).Any(i=>i.source=="line"));
+        feed.Apply(new SocialNotifications.Snapshot{state="denied"});
+        Check(feed.Count==6);
+        var replay=new SocialNotifications.Snapshot();
+        foreach(var i in batch.items.Where(i=>i.source!="line"))replay.items.Add(i);
+        feed.Apply(replay);
+        Check(feed.Count==6&&Notices(feed).All(i=>i.hasReply));
+        Check(feed.Reply(DraftCommand("save",last,1,"stale"),true).result=="changed");
+        foreach(var s in SocialNotifications.Sources)new NotificationHistory(folder).Clear(s);
+        File.Delete(Path.Combine(folder,"social-disabled.txt"));Directory.Delete(folder);
+        Console.WriteLine("PASS encrypted receipt drafts on 4 sources, stale write, denied load, cleanup, write rollback, no auto-open or read");
     }
     static void CheckInboxChoices(string folder){
         var feed=new SocialNotifications(folder);
@@ -668,6 +1003,28 @@ static class SocialNotificationsTest {
         for(int i=0;i<3;i++)feed.Accept("instagram",prepare(false),changes,receive);
         Check(feed.Count==2&&feed.Unread==0&&trips==0&&Notices(feed).All(x=>x.igBody==x.preview));
         Check(!new JavaScriptSerializer().Serialize(feed.Packet(false)).Contains("prior-2"));
+        Check(Notices(feed).Any(i=>i.igConfirmed));
+        Check(!new JavaScriptSerializer().Serialize(feed.Packet(false)).Contains(account));
+        var draftItem=Notices(feed).First(i=>i.igConfirmed&&i.igBody=="first");
+        const string draftText="draft never posted";
+        Check(feed.Reply(DraftCommand("save",draftItem,0,draftText),true).result=="ok");
+        var cmd=DraftCommand("review",draftItem,1,draftText);
+        var review=feed.Reply(cmd,true);
+        Check(review.address=="https://www.instagram.com"+path+"/"&&review.copy==draftText);
+        Check(!new JavaScriptSerializer().Serialize(review).Contains(draftText));
+        Check(feed.Reply(cmd,false).address==null&&feed.Reply(cmd+"?",true).address==null);
+        Check(feed.Reply(DraftCommand("review",draftItem,0,draftText),true).address==null);
+        Check(SocialSignIn.SameChat(review.address,review.address.TrimEnd('/')));
+        foreach(var u in new[]{review.address+"?next=1",review.address+"#x","https://www.instagram.com/direct/t/123/",
+             "http://www.instagram.com/direct/t/998877/","https://www.instagram.com.example.org/direct/t/998877/"})
+            Check(!SocialSignIn.SameChat(review.address,u));
+        Check(feed.InstagramDestination(previous,t+120000)==null);
+        feed.ResetSource("instagram");feed.Accept("instagram",InboxPage.Failed("review"),changes,receive);
+        Check(!Notices(feed).Any(i=>i.igConfirmed));
+        Check(!review.session.apply("history",new List<HistoryLine>{new HistoryLine{id="prior-2",at=t-20000,text="first"}})&&review.session.unchanged==1);
+        Check(review.session!=null&&review.session.owner==account&&review.session.apply("begin",null));
+        Check(review.session.apply("submitted",null)&&review.session.apply("read",new List<HistoryLine>{new HistoryLine{id="ig-verified-1"}}));
+        Check(!Notices(feed).Any(i=>i.sendHeld||i.hasReply));
         var reconnect=new SocialNotifications(folder);
         Check(Notices(reconnect).Count(x=>x.igBody!=null)==2&&reconnect.Unread==0);
         messages[0].latest=false;
@@ -696,7 +1053,24 @@ static class SocialNotificationsTest {
         group.rows[0].group=false;group.rows[0].business=true;
         Check(feed.InstagramQuery(group,viewer,t)==null);
         var ambiguous=sample(false);ambiguous.rows.Add(sample(false).rows[0]);
-        Check(feed.InstagramQuery(ambiguous,viewer,t)==null);
+        Check(feed.InstagramQuery(ambiguous,viewer,t)==null&&ambiguous.ConfirmedInstagram.Count==0);
+        var anchor=Notices(feed).First(i=>i.igConfirmed);
+        Check(feed.Reply(DraftCommand("save",anchor,0,draftText),true).result=="ok");
+        var held=DraftCommand("review",anchor,1,draftText);
+        Check(feed.Reply(held,true).address!=null);
+        feed.Accept("instagram",wrong,changes,receive);
+        Check(feed.Reply(held,true).address==null&&!Notices(feed).Any(i=>i.replySlot!=null));
+        Check(!Notices(feed).Any(i=>i.igConfirmed));
+        feed.Accept("instagram",prepare(true),changes,receive);
+        Check(Notices(feed).Any(i=>i.igConfirmed));
+        Check(feed.Reply(held,true).address==null);
+        var current=Notices(feed).Single(i=>i.hasReply);
+        Check(feed.Reply(DraftCommand("review",current,1,draftText),true).address!=null);
+        feed.Accept("instagram",InboxPage.Failed("offline"),changes,receive);
+        Check(feed.Reply(DraftCommand("review",current,1,draftText),true).address==null);
+        Check(!Notices(feed).Any(i=>i.igConfirmed));
+        Console.WriteLine("PASS IG official chat review requires a current exact account, route, foreground, saved revision and matching draft");
+        Console.WriteLine("PASS Instagram read-only pilot, exact identity, no public account ID, ambiguous and offline revoked");
         Check(feed.Command("rule:ignore:"+previous.key)&&feed.InstagramQuery(sample(true),viewer,t)==null);
         Check(feed.Command("rule:auto:"+previous.key));
         Check(feed.Command("ig-sync-pause")&&feed.InstagramQuery(sample(true),viewer,t)==null);
@@ -882,6 +1256,12 @@ static class SocialNotificationsTest {
         Check(RelayTime.Parse(q,"abcdef1234567890abcd",response(new object[]{incoming})).state=="identity");
         var peek=RelayTime.Parse(q,reference,response(new object[]{incoming,outgoing,incoming}),true);
         Check(peek.state=="ok"&&peek.incoming.Length==2&&peek.incoming.All(m=>m.Who=="other"));
+        q.both=true;
+        var dialog=RelayTime.Parse(q,reference,response(new object[]{incoming,outgoing,incoming}),true);
+        Check(dialog.incoming.Length==3&&dialog.incoming[1].Who=="me"&&dialog.incoming[0].Who=="other");
+        Check(RelayTime.Parse(q,reference,response(new object[]{outgoing}),true).state=="no-match");
+        q.both=false;
+        Console.WriteLine("PASS LINE explicitly requested two-sided view, incoming proof and default incoming-only peek");
         Check(RelayTime.Parse(q,"abcdef1234567890abcd",response(new object[]{incoming}),true).incoming==null);
         Check(RelayTime.Parse(q,reference,response(new object[]{outgoing}),true).state=="no-match");
         Check(RelayTime.Parse(q,reference,response(new object[]{new{Who="other",At=t,Text="unrelated"}}),true).incoming==null);
@@ -1332,6 +1712,21 @@ static class SocialNotificationsTest {
         Console.WriteLine("PASS transient failures coalesce, recovery recorded, source disable clears diagnostic state");
     }
     static void CheckRecovery(){
+        var desktop=new InboxRecovery(true);
+        int attempts=0;
+        long last=-3000;
+        string[] transient={"closed","search","route","timeout"};
+        for(long tick=0;tick<7L*86400000;tick+=3000){
+            if(!desktop.Due(tick))continue;
+            Check(tick-last>=3000&&tick-last<=60000);
+            desktop.Result(transient[attempts++%transient.Length],tick);
+            last=tick;
+        }
+        Check(attempts>10080&&attempts<10100&&desktop.Due(last-90000));
+        desktop.Result("ready",last);desktop.Result("route",last);
+        Check(desktop.RetryAt==last+3000);
+        desktop.Result("login",last);Check(!desktop.Due(last+86400000));
+        Console.WriteLine("PASS seven virtual days at 3s intervals, LINE transient polls "+attempts+", reset, clock rollback and auth stop");
         var retry=new InboxRecovery();
         long now=1000;
         foreach(int seconds in new[]{3,6,12,24,48,60,60}){
@@ -1416,14 +1811,369 @@ static class SocialNotificationsTest {
         Check(pulse().Contains("\"successes\":{}"));
         Console.WriteLine("PASS list success survives offline, clears on disable, no messages in health pulse");
     }
+    static long Millis(){return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();}
+    static InboxPage List(string viewer,params InboxRow[] rows){
+        return new InboxPage{state="ready",ViewerKey=viewer,rows=rows.ToList()};
+    }
+    static InboxRow Unread(string id,string text,int count=1){
+        return new InboxRow{id="/messages/t/"+id,title="Friend "+id,preview=text,incoming=true,unread=true,count=count,timestamp="ago:60"};
+    }
+    // Reads one list twice, the way the poll does, and returns how often that alerted.
+    static int Twice(InboxSources sources,List<bool> alerts,string source,Func<InboxPage> page){
+        int before=alerts.Count(p=>p);
+        sources.Record(source,page());sources.Record(source,page());
+        return alerts.Count(p=>p)-before;
+    }
+    static void CheckGaps(string folder){
+        string me=NotificationHistory.Viewer("messenger","12345678");
+        foreach(string failure in new[]{"timeout","error","offline","closed"}){
+            var feed=new SocialNotifications(Path.Combine(folder,failure));
+            var alerts=new List<bool>();
+            using(var sources=new InboxSources(feed,p=>alerts.Add(p))){
+                Func<string,Func<InboxPage>,int> read=(s,page)=>Twice(sources,alerts,s,page);
+                Action<string> gap=s=>{sources.Record(s,InboxPage.Failed(failure));sources.seen[s].lastPoll-=60000;};
+                Func<InboxPage> first=()=>List(me,Unread("1","before"),Unread("2","older"));
+                Check(read("messenger",first)==0&&feed.Count==2&&feed.UnreadFor("messenger")==2);
+                Check(read("messenger",first)==0);
+                // One late or failed read, then what came in meanwhile: in a known chat and in two new ones.
+                gap("messenger");
+                Func<InboxPage> later=()=>List(me,Unread("4","new chat"),Unread("3","another chat"),Unread("1","during the gap",2),Unread("2","older"));
+                Check(read("messenger",later)==1&&feed.Count==5&&feed.UnreadFor("messenger")==5);
+                Check(read("messenger",later)==0);gap("messenger");Check(read("messenger",later)==0&&feed.Count==5);
+                // Windows already announced this one while the list could not be read.
+                gap("messenger");
+                sources.seen["messenger"].lastPoll-=540000;feed.baseline-=TimeSpan.FromMinutes(10).Ticks;
+                var toast=new SocialNotifications.Snapshot();
+                toast.items.Add(SocialNotifications.Item("messenger",50,DateTimeOffset.UtcNow.AddMinutes(-5),new[]{"Friend 2","by toast"}));
+                Check(feed.Apply(toast));
+                Func<InboxPage> both=()=>List(me,Unread("2","by toast",2),Unread("4","new chat"),Unread("3","another chat"),Unread("1","during the gap",2));
+                Check(read("messenger",both)==0&&Notices(feed).Count(i=>i.preview=="by toast")==1);
+                // A chat far down the list only moved into view. It is not news.
+                gap("messenger");
+                Check(read("messenger",()=>List(me,Unread("2","by toast",2),Unread("4","new chat"),Unread("3","another chat"),
+                    Unread("1","during the gap",2),Unread("9","long ago")))==0);
+                Check(feed.Count==7);
+                // After signing in again, or after consent was given again, the list is imported.
+                sources.Record("messenger",InboxPage.Failed("login"));
+                sources.Reset("messenger",true);
+                Check(read("messenger",()=>List(me,Unread("5","after sign-in"),Unread("2","by toast",2)))==0&&feed.Count==8);
+                sources.Reset("messenger");
+                Check(read("messenger",()=>List(me,Unread("6","after consent"),Unread("5","after sign-in")))==0&&feed.Count==9);
+                // LINE has no account id. A list with nothing in common is not a continuation.
+                Func<string,InboxRow> line=text=>LineInbox.Parse(text);
+                Check(read("line",()=>List(null,line("Alice, 1, hello, 今天"),line("Bob, 1, hi, 今天")))==0);
+                gap("line");
+                Check(read("line",()=>List(null,line("Alice, 2, second, 今天"),line("Bob, 1, hi, 今天")))==1);
+                // Windows announced Bob's sticker in its own words. The list adds the row without a second alert.
+                gap("line");
+                sources.seen["line"].lastPoll-=540000;feed.baseline-=TimeSpan.FromMinutes(10).Ticks;
+                toast=new SocialNotifications.Snapshot();
+                toast.items.Add(SocialNotifications.Item("line",60,DateTimeOffset.UtcNow.AddMinutes(-5),new[]{"Bob","Bob sent a sticker."}));
+                Check(feed.Apply(toast));
+                int rows=feed.Count;
+                Check(read("line",()=>List(null,line("Bob, 2, [sticker], 今天"),line("Alice, 2, second, 今天")))==0&&feed.Count==rows+1);
+                Check(Notices(feed).Single(i=>i.preview=="[sticker]").unread);
+                // Without such an announcement it is news.
+                gap("line");
+                Check(read("line",()=>List(null,line("Alice, 3, third, 今天"),line("Bob, 2, [sticker], 今天")))==1);
+                gap("line");
+                Check(read("line",()=>List(null,line("Carol, 1, other account, 今天"),line("Dave, 1, too, 今天")))==0);
+            }
+        }
+        // The same memory must not carry one person's list over to another.
+        var changes=new InboxChanges();
+        changes.For("a");
+        changes.Observe(new List<InboxRow>{Unread("1","mine")},null);
+        changes.For(null);Check(changes.lastPoll>0);
+        changes.For("b");Check(changes.lastPoll==0);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS messages from a reading gap alert once; first list, sign-in, consent, other account and Windows duplicates stay silent");
+    }
+    static void CheckUnknownViewer(string folder){
+        var feed=new SocialNotifications(folder);
+        var alerts=new List<bool>();
+        string me=NotificationHistory.Viewer("messenger","12345678"),other=NotificationHistory.Viewer("messenger","87654321");
+        var json=new JavaScriptSerializer();
+        using(var sources=new InboxSources(feed,p=>alerts.Add(p))){
+            // Until an account is known there is nothing to mix up.
+            Check(Twice(sources,alerts,"messenger",()=>List(null,Unread("1","before")))==0&&feed.Count==1);
+            Check(Twice(sources,alerts,"messenger",()=>List(me,Unread("1","before")))==0&&feed.Count==1);
+            Check(Twice(sources,alerts,"messenger",()=>List(null,Unread("2","whose?"),Unread("1","before")))==0);
+            Check(feed.Count==1&&!feed.AccountMismatch("messenger")&&json.Serialize(feed.Packet(false)).Contains("\"messenger\":\"starting\""));
+            feed.Accept("messenger",List(null,Unread("2","whose?")),new InboxChanges(),p=>Check(!p));
+            Check(feed.Count==1);
+            for(int n=0;n<5;n++)sources.Record("messenger",List(null,Unread("2","whose?")));
+            // Not a mismatch, but a page that never says who it is gets rebuilt like any other failed one.
+            sources.Record("messenger",List(null,Unread("2","whose?")));
+            Check(json.Serialize(feed.Packet(false)).Contains("\"messenger\":\"error\"")&&!feed.AccountMismatch("messenger"));
+            Check(Twice(sources,alerts,"messenger",()=>List(me,Unread("2","mine"),Unread("1","before")))==1&&feed.Count==2);
+            sources.Record("messenger",List(other,Unread("3","theirs")));
+            Check(feed.AccountMismatch("messenger")&&feed.Count==2);
+        }
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS an unreadable Messenger account id holds the list back and retries, a different one still blocks");
+    }
+    static void CheckPausedChat(string folder){
+        SocialSignIn.CheckLetGo();
+        Check(Indicators.Tip(3,"ready",null)=="NovaHub · 3 則未讀與待處理");
+        Check(Indicators.Tip(3,"ready","Instagram").Contains("Instagram 已暫停同步")&&Indicators.Tip(123456,"ready","Messenger").Length<=63);
+        var feed=new SocialNotifications(folder);
+        var alerts=new List<bool>();
+        string me=NotificationHistory.Viewer("messenger","12345678");
+        Func<string,bool> state=s=>new JavaScriptSerializer().Serialize(feed.Packet(false)).Contains("\"messenger\":\""+s+"\"");
+        using(var sources=new InboxSources(feed,p=>alerts.Add(p))){
+            Check(Twice(sources,alerts,"messenger",()=>List(me,Unread("1","before")))==0);
+            sources.Hold("messenger",true,true);Check(state("review"));
+            sources.Pause("messenger",true);Check(state("paused"));
+            Check(new JavaScriptSerializer().Serialize(feed.SyncPulse()).Contains("\"interruptions\":0"));
+            sources.Pause("messenger",false);Check(state("review"));
+            sources.seen["messenger"].lastPoll-=900000;
+            sources.Hold("messenger",false,true);
+            sources.Pause("messenger",true);Check(!state("paused"));
+            Check(Twice(sources,alerts,"messenger",()=>List(me,Unread("1","meanwhile",2)))==1);
+            // The sign-in window may have changed the account.
+            sources.Hold("messenger",true);Check(state("signingIn"));sources.Hold("messenger",false);
+            Check(Twice(sources,alerts,"messenger",()=>List(me,Unread("1","after sign-in",3)))==0);
+        }
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS a chat left out of sight closes or shows as paused, and what came in meanwhile alerts");
+    }
+    static void CheckSettledSend(string folder){
+        var feed=new SocialNotifications(folder);
+        var changes=new InboxChanges();
+        string me=NotificationHistory.Viewer("messenger","12345678");
+        Action poll=()=>feed.Accept("messenger",List(me,Unread("123456789","hello")),changes,p=>{});
+        poll();poll();
+        var item=Notices(feed).Single();
+        Check(feed.Reply(DraftCommand("save",item,0,"draft"),true).result=="ok");
+        var session=feed.Reply(DraftCommand("review",item,1,"draft"),true).session;
+        int told=0;
+        string slot=null;
+        session.settled=()=>{told++;var now=Notices(feed).Single();slot=now.replySlot;Check(!now.hasReply&&!now.sendHeld);};
+        int flushed=NotificationHistory.Flushed;
+        Check(!session.unsettled()&&session.apply("begin",null));
+        // The record that prevents a second send is on the disk before Send is pressed. Nothing else waits for it.
+        Check(NotificationHistory.Flushed==flushed+2&&session.unsettled()&&told==0);
+        Check(session.apply("submitted",null)&&told==0);
+        Check(session.apply("read",new List<HistoryLine>{new HistoryLine{id="message-1"}}));
+        Check(told==1&&slot!=null&&slot!=item.replySlot&&!session.unsettled()&&NotificationHistory.Flushed==flushed+2);
+        // The same when the confirmation comes from a history import.
+        item=Notices(feed).Single();
+        Check(feed.Reply(DraftCommand("save",item,2,"again"),true).result=="ok");
+        session=feed.Reply(DraftCommand("review",item,3,"again"),true).session;
+        session.settled=()=>told++;
+        Check(session.apply("begin",null)&&session.apply("submitted",null)&&session.apply("observed",new List<HistoryLine>{new HistoryLine{id="message-2"}}));
+        Check(told==1&&session.unsettled());
+        Check(session.apply("history",new List<HistoryLine>{new HistoryLine{id="message-2",mine=true,text="again",at=Millis(),delivery="accepted"}}));
+        Check(told==2&&!session.unsettled()&&Notices(feed).Single().replySlot!=item.replySlot);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS a settled send reports its new draft slot, and the do-not-resend record is flushed first");
+    }
+    static void CheckLowerCount(string folder){
+        var feed=new SocialNotifications(folder);
+        var changes=new InboxChanges();
+        int alerts=0;
+        Func<string,int> sample=label=>{
+            int before=alerts;
+            for(int i=0;i<2;i++)feed.Accept("line",List(null,LineInbox.Parse(label)),changes,p=>{if(p)alerts++;});
+            return alerts-before;
+        };
+        Check(sample("Alice, 1, one, 今天")==0&&sample("Alice, 5, five, 今天")==1);
+        // The five were read on the phone, then two more arrived before the next look.
+        Check(sample("Alice, 2, new words, 今天")==1&&Notices(feed).Any(i=>i.preview=="new words"&&i.unread));
+        // Only part was read: the same last message with a smaller badge.
+        Check(sample("Alice, 1, new words, 今天")==0&&feed.Count==3);
+        Check(sample("Alice, 4, four, 今天")==1&&feed.Count==4);
+        // The last message was taken back and an earlier one shows again.
+        Check(sample("Alice, 3, new words, 今天")==0&&sample("Alice, 2, Alice已收回訊息, 今天")==0&&feed.Count==4);
+        Check(sample("Alice, 1, brand new, 今天")==1&&feed.Count==5);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS LINE messages behind a smaller badge arrive once, partial reads and taken-back messages do not");
+    }
+    static void CheckClockBack(string folder){
+        // Every wait was set an hour ago by a clock that ran an hour ahead.
+        long now=Millis();
+        const long hour=3600000;
+        var feed=new SocialNotifications(folder);
+        feed.lastVersion=7;
+        feed.refresh=now+30000;Check(feed.ScanFrom(now)==7&&feed.ScanFrom(now+30000)==-1);
+        feed.refresh=now+hour;Check(feed.ScanFrom(now)==-1);
+        // A Windows notification that comes after the change is news, although this run began "later".
+        var other=new SocialNotifications(Path.Combine(folder,"baseline"));
+        other.baseline=DateTimeOffset.UtcNow.AddHours(1).ToFileTime();
+        long before=other.baseline;
+        other.ClockBack(now+2*hour);Check(other.baseline==before);
+        other.ClockBack(now);
+        var fresh=new SocialNotifications.Snapshot();
+        fresh.items.Add(SocialNotifications.Item("messenger",51,DateTimeOffset.UtcNow,new[]{"Friend","after the change"}));
+        Check(other.Apply(fresh)&&Notices(other).Single().unread);
+        before=other.baseline;other.ClockBack(Millis());Check(other.baseline==before);
+        var plan=new LineRefreshPlan(folder);
+        var time=DateTime.UtcNow;
+        bool full;
+        plan.Finish(new LineAvatarSweep.Result{status="partial"},0,time.AddHours(1));
+        for(int i=0;i<20;i++)Check(!plan.Due("a",time.AddSeconds(3*i),out full));
+        Check(plan.Due("a",time.AddSeconds(60),out full));
+        var changes=new InboxChanges();
+        InboxPage page=null;
+        Action<string> sample=label=>{
+            var r=LineInbox.Parse(label);r.LineToken="test-token";page=List(null,r);
+            for(int i=0;i<2;i++)feed.Accept("line",page,changes,p=>{});
+        };
+        sample("Alice, 1, old, 今天");sample("Alice, 2, fresh, 今天");
+        int finds=0;
+        feed.lineSync.fetch=(q,id)=>{finds++;return Task.FromResult(new LineTiming.Result("unavailable"));};
+        now=Millis();
+        feed.SyncLine(page,now+hour);feed.SyncLine(page,now+hour);
+        Check(finds==1&&feed.lineSync.cooldown>now+hour);
+        feed.SyncLine(page,now+hour+3000);Check(finds==1);
+        feed.SyncLine(page,now+3000);Check(finds==2);
+        var row=new InboxRow{id="Lee",title="Lee",preview="outgoing",LineToken="current"};
+        var item=new SocialItem{source="line",key="inbox-lee",title="Lee",preview="test text",direct=true,threadKey=NotificationHistory.Key(row),
+            dayOnly=true,imported=true,sourceAt=new DateTimeOffset(DateTime.Today.AddDays(-1)).ToUnixTimeMilliseconds(),at=now,firstSeenAt=now};
+        var list=new List<SocialItem>{item};
+        var timing=new LineTiming();
+        int lookups=0;
+        timing.fetch=(q,id)=>{lookups++;return Task.FromResult(new LineTiming.Result("unavailable"));};
+        page=List(null,row);
+        for(int i=0;i<3;i++)timing.Step(page,list,now+hour+i*3000,1,()=>true);
+        Check(lookups==1&&item.clockCheckAt>now);
+        timing.Step(page,list,now+hour+100000,1,()=>true);Check(lookups==1);
+        for(int i=0;i<2;i++)timing.Step(page,list,now+i*3000,1,()=>true);
+        Check(lookups==2);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS notification scan, LINE sync, clock check and photo refresh go on after the clock is set back");
+    }
+    static void CheckSavedChats(string folder){
+        var feed=new SocialNotifications(folder);
+        var batch=new SocialNotifications.Snapshot();
+        for(uint n=1;n<=4;n++)batch.items.Add(SocialNotifications.Item("messenger",n,DateTimeOffset.UtcNow.AddSeconds(n),new[]{"Friend "+n,"Text "+n}));
+        feed.Apply(batch);
+        Check(feed.Command("read"));
+        long at=Millis();
+        batch.items[0].trail=new List<HistoryLine>{new HistoryLine{id="in",text="theirs",at=at},new HistoryLine{id="out",mine=true,text="mine",at=at}};
+        batch.items[1].trail=new List<HistoryLine>{new HistoryLine{id="sent",mine=true,text="sent from Hub",at=at,delivery="read"}};
+        batch.items[2].trail=new List<HistoryLine>();
+        var json=new JavaScriptSerializer();
+        int revision=(int)json.Deserialize<Dictionary<string,object>>(json.Serialize(feed.Packet(false)))["revision"];
+        Check(json.Serialize(feed.StorageUsage()).Contains("\"removable\":2"));
+        Check(feed.Clean("read","messenger",revision)=="ok"&&feed.Count==2);
+        var rows=new List<SocialItem>();
+        new NotificationHistory(folder).Load("messenger",rows,new HashSet<string>());
+        Check(rows.Count==2&&rows.Sum(i=>i.trail.Count)==3);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS clean-up keeps saved conversations and send records, and counts only what it removes");
+    }
+    static void CheckConsentFile(string folder){
+        Directory.CreateDirectory(folder);
+        string file=Path.Combine(folder,"settings.json");
+        var stamp=DateTime.UtcNow.AddMinutes(-10);
+        Action<string> write=text=>{File.WriteAllText(file,text);File.SetLastWriteTimeUtc(file,stamp=stamp.AddSeconds(5));};
+        var consent=new Consent(file);
+        const string yes="{\"agreed\":{\"social\":1767000000}}";
+        Check(!consent.Social());
+        write(yes);Check(consent.Social());
+        foreach(var damaged in new[]{"{\"agreed\":{\"soc","","null","[]","{\"agreed\":3}"}){
+            write(damaged);Check(consent.Social()&&consent.Social());
+        }
+        File.Delete(file);Check(consent.Social());
+        write("{\"agreed\":{}}");
+        using(File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None))Check(consent.Social());
+        // Readable again, and it does say no.
+        Check(!consent.Social());
+        write(yes);Check(consent.Social());
+        write("{\"name\":\"Sam\"}");Check(!consent.Social());
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS only a settings file that was read in full takes consent back");
+    }
+    static void CheckInstallResult(string folder){
+        string app=Path.Combine(folder,"app"),backup=Path.Combine(folder,"previous");
+        Action<string,string> write=(path,text)=>{
+            path=Path.Combine(app,path);Directory.CreateDirectory(Path.GetDirectoryName(path));File.WriteAllText(path,text);
+        };
+        Func<string,string> read=path=>File.Exists(Path.Combine(app,path))?File.ReadAllText(Path.Combine(app,path)):null;
+        foreach(bool samples in new[]{true,false}){
+            if(Directory.Exists(folder))Directory.Delete(folder,true);
+            foreach(var area in InstallUpdate.Areas)write(area+"\\file.txt","old");
+            write("HubDesktop\\AgentHub.exe","old");write("server.py","old");write("user.db","theirs");
+            string linked=Path.Combine(app,"extensions","linked"),elsewhere=Path.Combine(folder,"elsewhere");
+            if(samples){
+                write("extensions\\lagoon\\main.py","old");write("extensions\\mine\\main.py","owner");
+                Directory.CreateDirectory(elsewhere);File.WriteAllText(Path.Combine(elsewhere,"own.py"),"owner");
+                using(var link=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe","/c mklink /J \""+linked+"\" \""+elsewhere+"\""){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true}))link.WaitForExit();
+                Check(File.Exists(Path.Combine(linked,"own.py")));
+            }
+            InstallUpdate.SaveFiles(app,backup);
+            write("extensions\\lagoon\\main.py","new");write("extensions\\lagoon\\added.py","new");write("extensions\\fresh\\deep\\main.py","new");
+            write("server.py","new");write("user.db","theirs, later");
+            InstallUpdate.RestoreFiles(app,backup);
+            Check(read("server.py")=="old"&&read("user.db")=="theirs, later");
+            Check(read("extensions\\lagoon\\main.py")==(samples?"old":null)&&read("extensions\\mine\\main.py")==(samples?"owner":null));
+            Check(read("extensions\\lagoon\\added.py")==null&&!Directory.Exists(Path.Combine(app,"extensions","fresh")));
+            Check(Directory.Exists(Path.Combine(app,"extensions"))==samples);
+            if(samples){ // a linked folder is left as it is, and not copied
+                Check(!Directory.Exists(Path.Combine(backup,"extensions","linked"))&&File.ReadAllText(Path.Combine(linked,"own.py"))=="owner");
+                Directory.Delete(linked);Check(File.Exists(Path.Combine(elsewhere,"own.py")));
+            }
+        }
+        int tries=0,starts=0;
+        InstallUpdate.Persist(()=>{if(++tries<3)throw new IOException("in use");},5,1);
+        Check(tries==3);
+        bool gaveUp=false;
+        try{InstallUpdate.Persist(()=>{tries++;throw new UnauthorizedAccessException();},4,1);}catch(UnauthorizedAccessException){gaveUp=true;}
+        Check(gaveUp&&tries==7);
+        Check(!InstallUpdate.ComeBack(()=>false,()=>false,()=>starts++)&&!InstallUpdate.ComeBack(()=>true,()=>true,()=>starts++)&&starts==0);
+        Check(InstallUpdate.ComeBack(()=>true,()=>false,()=>starts++)&&starts==1);
+        string updates=Path.Combine(folder,"updates"),last=Path.Combine(updates,"last-install.json");
+        Directory.CreateDirectory(updates);
+        Check(InstallResult.Unseen(updates)==null);
+        int at=0;
+        Action<string> report=state=>File.WriteAllText(last,new JavaScriptSerializer().Serialize(new{from="0.2.0",to="0.3.0",state,at="t"+(++at)}));
+        foreach(var state in new[]{"installed","restored","shutdown-unconfirmed","startup-unconfirmed","failed","recovery-needed"}){
+            report(state);
+            string text=InstallResult.Unseen(updates);
+            Check(text!=null&&text.Contains("0.3.0")&&!text.Contains(state)&&text.StartsWith(state=="installed"?"已從":state=="startup-unconfirmed"?"已安裝":"上次"));
+            Check(InstallResult.Unseen(updates)==null);
+        }
+        File.WriteAllText(last,"{");Check(InstallResult.Unseen(updates)==null);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS rollback covers bundled extensions and no other files, waits out a locked file, never starts two Hubs, and reports once");
+    }
+    [STAThread]
     public static void Main(string[] args){
+        if(args.Length==1&&args[0]=="--personal-catalog"){
+            var sites=PersonalWeb.CatalogFor("http://127.0.0.1:48766/").GetAwaiter().GetResult();
+            Check(sites.SequenceEqual(PersonalWeb.Sites));
+            Console.WriteLine("PASS native catalog and owner service agree on both installed sites");
+            return;
+        }
+        if(args.Length==1&&(args[0]=="--personal-fixture"||args[0]=="--personal-login")){
+            Environment.ExitCode=PersonalWeb.TestPanels(args[0]=="--personal-login");
+            return;
+        }
+        if(args.Length==1&&args[0]=="--offline-panel"){
+            Environment.ExitCode=SocialSignIn.TestOfflinePanel();
+            return;
+        }
         var temp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"HubSocial-"+Guid.NewGuid().ToString("N")));
         try{
             CheckUpdateFeed();
             CheckRecovery();
+            CheckConsentFile(Path.Combine(temp.FullName,"consent"));
+            CheckInstallResult(Path.Combine(temp.FullName,"install"));
+            CheckGaps(Path.Combine(temp.FullName,"gaps"));
+            CheckUnknownViewer(Path.Combine(temp.FullName,"viewer"));
+            CheckPausedChat(Path.Combine(temp.FullName,"paused"));
+            CheckSettledSend(Path.Combine(temp.FullName,"settled"));
+            CheckLowerCount(Path.Combine(temp.FullName,"lower"));
+            CheckClockBack(Path.Combine(temp.FullName,"back"));
+            CheckSavedChats(Path.Combine(temp.FullName,"chats"));
             CheckHistoryBounds(Path.Combine(temp.FullName,"bounds"));
             CheckConnectionLog(Path.Combine(temp.FullName,"checks"));
             CheckListChecks(Path.Combine(temp.FullName,"list-checks"));
+            CheckDirectReview(Path.Combine(temp.FullName,"direct"));
+            CheckSnapshotLock(temp.FullName);
+            CheckReplies(Path.Combine(temp.FullName,"replies"));
             CheckInboxChoices(Path.Combine(temp.FullName,"inbox-choices"));
             CheckSocialDisplay(Path.Combine(temp.FullName,"timeline"));
             CheckAlreadyRead(Path.Combine(temp.FullName,"alreadyread"));
@@ -1713,12 +2463,12 @@ static class SocialNotificationsTest {
             }
             Console.WriteLine("PASS native IDs, origin checks, timestamp, dedup, read, privacy, source settings, revocation");
         }finally{
-            foreach(string name in new[]{"bounds","checks","storage","links","timeline","alreadyread","line-caption","list-checks","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
+            foreach(string name in new[]{"direct","bounds","checks","storage","links","timeline","alreadyread","line-caption","list-checks","igtest","ig-sync","clocks","screenTimes","timing","messengerTiming","sync","stream"}){
                 var timeline=Path.Combine(temp.FullName,name);
                 if(Directory.Exists(timeline)){
                     foreach(var source in SocialNotifications.Sources)new NotificationHistory(timeline).Clear(source);
                     new LinePreviewPhotos(timeline).Clear();
-                    if(name=="sync"||name=="list-checks"||name=="checks")File.Delete(Path.Combine(timeline,"social-disabled.txt"));
+                    if(name=="direct"||name=="sync"||name=="list-checks"||name=="checks")File.Delete(Path.Combine(timeline,"social-disabled.txt"));
                     Directory.Delete(timeline);
                 }
             }
@@ -1728,5 +2478,164 @@ static class SocialNotificationsTest {
             foreach(var source in SocialNotifications.Sources)new NotificationHistory(temp.FullName).Clear(source);
             temp.Delete();
         }
+    }
+}
+
+// Only compiled into the test executable. No existing profile is accepted.
+sealed partial class PersonalWeb {
+    sealed class TestForm : Form {
+        protected override bool ShowWithoutActivation {get{return true;}}
+    }
+    bool fake;
+    int requests;
+    partial void SetTestSource(CoreWebView2Environment environment,CoreWebView2 view){
+        if(!fake)return;
+        view.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
+        view.WebResourceRequested+=(o,e)=>{
+            requests++;
+            byte[] html=Encoding.UTF8.GetBytes("<!doctype html><title>Offline</title><textarea id='note'></textarea>");
+            e.Response=environment.CreateWebResourceResponse(new MemoryStream(html),200,"OK","Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
+        };
+    }
+    static void Verify(bool pass,string label){if(!pass)throw new Exception("Personal panel: "+label);}
+    static async Task WaitFor(Func<bool> condition,int ms){
+        var stop=DateTime.UtcNow.AddMilliseconds(ms);
+        while(!condition()&&DateTime.UtcNow<stop)await Task.Delay(80);
+        Verify(condition(),"timeout waiting for panel");
+    }
+    internal static int TestPanels(bool live){
+        string home=Environment.GetEnvironmentVariable("AGENT_HUB_HOME");
+        Verify(!String.IsNullOrEmpty(home)&&Path.GetFileName(home).StartsWith("PanelQA-")&&!Directory.Exists(home),"empty disposable profile");
+        var parent=new TestForm{ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Location=new Point(-12000,-12000),ClientSize=new Size(1800,850)};
+        int result=1;
+        parent.Shown+=async delegate{
+            try{
+                foreach(var site in Sites){
+                    Verify(Allowed(site,Address(site)),"official HTTPS");
+                    foreach(string bad in new[]{"https://discord.com.bad.example/","http://discord.com/app","https://web.telegram.org:8443/","https://user@discord.com/app","file:///C:/fake","https://127.0.0.1:8780/",Address(site=="discord"?"telegram":"discord")})
+                        Verify(!Allowed(site,bad),"wrong origin");
+                }
+                Verify(Folder("discord")!=Folder("telegram")&&!Folder("discord").Contains("Relay"),"isolated profiles");
+                PersonalWeb dock=null;
+                Rectangle area=Rectangle.Empty;
+                bool active=true;
+                Action layout=()=>area=dock.Arrange(active);
+                dock=new PersonalWeb(parent,layout,site=>dock.SelectSite(site)){fake=!live,English=true};
+                bool loginReady=true;
+                dock.Configure(Sites);
+                dock.SelectSite("other");
+                Verify(!dock.Holding&&!Directory.Exists(home),"install does not connect");
+                foreach(string site in Sites){
+                    dock.SelectSite(site);
+                    var p=dock.pages[site];
+                    await WaitFor(()=>p.failed||!p.note.Visible,48000);
+                    Verify(!p.failed&&p.controller!=null&&p.controller.IsVisible,"loaded "+site);
+                    var view=p.controller.CoreWebView2;
+                    Verify(!view.Settings.IsWebMessageEnabled&&!view.Settings.AreHostObjectsAllowed&&!view.Settings.IsPasswordAutosaveEnabled&&Allowed(site,view.Source),"isolated document");
+                    Verify(p.surface.Top>=dock.bar.Height&&p.surface.Height>300&&area.Right==dock.Left,"viewport");
+                    if(live){
+                        // Boolean labels only. No screenshots, QR contents, input, messages or cookies.
+                        bool login=false;
+                        for(int n=0;n<60&&!login;n++){
+                            await Task.Delay(500);
+                            string probe=site=="discord"?
+                              "!!(location.pathname.startsWith('/login') && document.querySelector('input[type=password]') && document.querySelectorAll('input:not([type=hidden])').length>=2 && /log in|登入|登錄|QR/i.test(document.body.innerText))":
+                              "!!(document.querySelector('canvas, .qr-container, .auth-pages, input[type=tel], .input-field-phone') && /log in|sign in|phone number|QR code|登入|電話號碼|登錄/i.test(document.body.innerText))";
+                            login=await view.ExecuteScriptAsync(probe)=="true";
+                        }
+                        Console.WriteLine(site+" fresh HTTPS page=true login controls="+login);
+                        if(!login){
+                            loginReady=false;
+                            Console.WriteLine("Page flags: "+await view.ExecuteScriptAsync(
+                              "({ready:document.readyState,vis:document.visibilityState,app:location.pathname==='/app',login:location.pathname.startsWith('/login'),inputs:document.querySelectorAll('input').length,password:!!document.querySelector('input[type=password]'),canvas:!!document.querySelector('canvas'),bodyLength:document.body.innerText.length,signIn:/log in|sign in|登入|登錄/i.test(document.body.innerText),qr:/QR/i.test(document.body.innerText),browser:/unsupported|not supported/i.test(document.body.innerText),blocked:/captcha|access denied|cloudflare/i.test(document.body.innerText)})"));
+                        }
+                    }else{
+                        await view.ExecuteScriptAsync("document.querySelector('#note').value='"+site+" fictional';localStorage.setItem('sample','local')");
+                        Verify(dock.requests>0,"network intercepted");
+                    }
+                    dock.fold.PerformClick();
+                    Verify(dock.Collapsed&&!p.controller.IsVisible&&area.Top>0,"fold");
+                    dock.fold.PerformClick();
+                    Verify(!dock.Collapsed&&p.controller.IsVisible,"restore");
+                    Console.WriteLine("PASS "+site+" page, origin, disabled bridge, fold and restore");
+                }
+                if(!live){
+                    var first=dock.pages["discord"];
+                    var second=dock.pages["telegram"];
+                    Verify(!first.controller.IsVisible&&second.controller.IsVisible,"switch hides previous site");
+                    await dock.Rest("telegram");
+                    Verify(!second.controller.CoreWebView2.IsSuspended,"active page protected");
+                    await dock.Rest("discord");
+                    Verify(first.controller.CoreWebView2.IsSuspended&&dock.Usage().Length==2,"suspended hidden page");
+                    dock.tabs["discord"].PerformClick();
+                    Verify(!first.controller.CoreWebView2.IsSuspended,"resumed on select");
+                    Console.WriteLine("PASS web memory and suspension, current stays active, select wakes");
+                    Verify(first.controller.IsVisible&&!second.controller.IsVisible,"switch back");
+                    Verify(Badge("(42) Inbox")=="42"&&Badge("[12+] Sample")=="12+"&&Badge("Chat (4)")==null&&Badge("Kai")==null,"title hints only");
+                    await first.controller.CoreWebView2.ExecuteScriptAsync("document.title='(17) Test'");
+                    await WaitFor(()=>dock.Unread.ContainsKey("discord"),2000);
+                    Verify(dock.Unread["discord"]=="17","live tab hint");
+                    dock.Cycle(1);Verify(dock.Current=="telegram","quick switch");
+                    dock.Cycle(-1);Verify(dock.Current=="discord","reverse switch");
+                    int priorWidth=area.Width;
+                    dock.ratio=0.33;layout();Verify(area.Width!=priorWidth,"adjustable split");
+                    string text=null,token=null;
+                    dock.selected=(site,id,excerpt)=>{token=id;text=excerpt;};
+                    dock.Offer(first,"fictional selection");
+                    Verify(dock.Collapsed&&text=="fictional selection"&&token!=null,"single explicit excerpt");
+                    Verify(!dock.BringDraft("telegram",token,"wrong tab")&&!dock.BringDraft("discord","stale","wrong id"),"wrong destination");
+                    Verify(dock.BringDraft("discord",token,"draft only")&&dock.returnBox.Visible&&dock.returnDraft.Text=="draft only","return to isolated draft");
+                    Verify(!dock.BringDraft("discord",token,"overwrite"),"one-use return");
+                    dock.SelectSite("telegram");Verify(!dock.returnBox.Visible,"private tray hidden");
+                    dock.SelectSite("discord");Verify(dock.returnDraft.Text=="draft only","bound review");
+                    dock.Offer(first,"again");
+                    await first.controller.CoreWebView2.ExecuteScriptAsync("location.hash='elsewhere'");
+                    await WaitFor(()=>first.ticket==null,2000);
+                    first.draft=null;
+                    Verify(!dock.BringDraft("discord",token,"changed thread"),"navigation expires transfer");
+                    dock.SelectSite("discord");
+                    Console.WriteLine("PASS quick switch, split, title badge, selected excerpt, private review, stale navigation and no cross-tab draft");
+                    Verify(await first.controller.CoreWebView2.ExecuteScriptAsync("document.querySelector('#note').value")=="\"discord fictional\"","draft retained");
+                    Verify(await second.controller.CoreWebView2.ExecuteScriptAsync("document.querySelector('#note').value")=="\"telegram fictional\"","second draft retained");
+                    dock.expand.PerformClick();Verify(area.Width==0,"full");
+                    parent.ClientSize=new Size(480,600);layout();
+                    Verify(area.Width==0&&dock.dismiss.Right<=dock.Width&&dock.tabs["telegram"].Right<=dock.retry.Left,"narrow");
+                    active=false;layout();Verify(!first.controller.IsVisible&&!second.controller.IsVisible,"tray");
+                    active=true;layout();dock.Configure(new[]{"telegram"});
+                    Verify(first.controller==null&&dock.Current=="telegram"&&dock.Collapsed,"disable");
+                    dock.SelectSite("discord");Verify(dock.pages.Count==1,"disabled blocked");
+                    dock.Configure(Sites);
+                    Verify(dock.tabs["discord"].Visible&&dock.Collapsed&&dock.pages.Count==1,"re-enable adds tab without navigation");
+                    dock.dismiss.PerformClick();
+                    Verify(!dock.Holding&&!dock.Visible&&second.controller==null,"close");
+                    string key="site-0123456789abcdef";
+                    var config=new Catalog{sites=new[]{"discord","telegram",key},custom=new[]{
+                        new SiteInfo{site=key,home="https://chat.example.com/",name="Workspace",icon="W"}}};
+                    dock.ApplyCatalog(config);dock.SelectSite(key);
+                    var added=dock.pages[key];
+                    await WaitFor(()=>added.failed||!added.note.Visible,6000);
+                    Verify(!added.failed&&dock.switcher.Visible&&dock.PageAllowed(key,"https://chat.example.com/channel")&&
+                        !dock.PageAllowed(key,"https://evil.example.com/")&&!dock.PageAllowed(key,"file:///fake"),"custom isolated web tab");
+                    Verify(!added.controller.CoreWebView2.Settings.IsWebMessageEnabled&&Folder(key)!=Folder("telegram"),"custom bridge");
+                    dock.ApplyCatalog(new Catalog{sites=Sites});
+                    Verify(!dock.Holding&&!dock.tabs.ContainsKey(key),"remove custom without stale shortcut");
+                    Console.WriteLine("PASS custom site, same origin gate, profile isolation, disabled page bridge and removal");
+                    config.custom[0].accountFor="discord";config.custom[0].home=Address("discord");
+                    dock.ApplyCatalog(config);
+                    Verify(Folder(key)!=Folder("discord")&&dock.PageAllowed(key,Address("discord")),"account folder");
+                    dock.ApplyCatalog(new Catalog{sites=Sites});
+                    dock.Configure(Sites);dock.SelectSite("discord");dock.Configure(new string[0]);
+                    await Task.Delay(700);
+                    Verify(!dock.Holding&&!dock.Visible,"late browser creation cannot reopen");
+                    Console.WriteLine("PASS switch, separate drafts, expand, narrow, tray, disable, close and late completion");
+                }
+                dock.Dispose();
+                Verify(loginReady,"official login controls");
+                result=0;
+            }catch(Exception e){Console.Error.WriteLine(e.GetType().Name+" "+e.Message);}
+            finally{parent.Close();}
+        };
+        Application.Run(parent);
+        return result;
     }
 }

@@ -1,6 +1,6 @@
 # Third-party notices
 
-What Agent Hub itself is made of is under the [MIT license](LICENSE). The parts below belong to others.
+What NovaHub itself is made of is under the [MIT license](LICENSE). The parts below belong to others.
 
 | Part | Where | License |
 | --- | --- | --- |

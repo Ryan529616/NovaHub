@@ -17,7 +17,7 @@ async function off(){if(await call('off'))touched.value=false}
 </script>
 <template>
 <section v-if="view" class="access">
-  <p>用手機打開這一個 Agent Hub，在外面也能用。連線走 Tailscale 的私人網路，只有你選的手機進得來。</p>
+  <p>用手機打開這一個 NovaHub，在外面也能用。連線走 Tailscale 的私人網路，只有你選的手機進得來。</p>
   <DoorState v-if="view.on" :door="view.door" :address="view.address" scan="用手機相機掃描，打開後可以加到主畫面。"/>
   <template v-if="view.tailscale.state==='missing'">
     <p>電腦和手機都要裝 Tailscale，並登入同一個帳號。</p>
@@ -33,7 +33,7 @@ async function off(){if(await call('off'))touched.value=false}
     <p v-if="view.gone.length" class="bad">{{view.gone.join('、')}} 已經不在你的 Tailscale 裡，要重新加入再選一次。</p>
   </template>
   <p v-if="!view.on&&ready&&view.devices.length">開啟後，這台電腦在 Tailscale 上的名稱會列入公開的憑證紀錄。別人看得到名稱，但連不進來。</p>
-  <p v-if="view.on">電腦要開著，Agent Hub 要在執行。登入、接工具和這一頁的設定只能在電腦上改。</p>
+  <p v-if="view.on">電腦要開著，NovaHub 要在執行。登入、接工具和這一頁的設定只能在電腦上改。</p>
   <div class="acts">
     <button v-if="!view.on&&ready&&view.devices.length" type="button" class="primary" :disabled="!!busy||!chosen.length" @click="call('on',{devices:chosen})">{{busy==='on'?'開啟中…':'開啟'}}</button>
     <button v-if="view.on" type="button" class="flat danger" :disabled="!!busy" @click="off">{{busy==='off'?'關閉中…':'關閉手機入口'}}</button>

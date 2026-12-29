@@ -108,6 +108,13 @@ def service():
         if not (ROOT/pages/("index.html" if pages == "dist" else "guest.html")).is_file():
             raise SystemExit("Build the pages first: npm ci && npm run build")
         shutil.copytree(ROOT/pages, APP/pages)
+    for site in ("discord", "telegram"):
+        rel = Path("extensions") / site / "manifest.json"
+        copy(ROOT / rel, APP / rel)
+    for name in ("postcard", "pocket", "notebook", "node-echo", "lagoon", "parcel"):
+        for file in ("manifest.json", "main.mjs" if name == "node-echo" else "main.py"):
+            rel = Path("extensions")/name/file
+            copy(ROOT/rel, APP/rel)
     for folder, names in HELPERS.items():
         for name in names:
             copy(ROOT/folder/name, APP/folder/name)

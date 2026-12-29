@@ -68,3 +68,31 @@ test('support report excludes sensitive fields, protects unknown states and dist
   assert.doesNotMatch(diagnosticSummary(packet,base),/看海|Ｋai|inbox-1|private-raw-error|Another day/)
   assert.equal(sourceReport(packet,'instagram',base,false).retryAt,0)
 })
+
+import {combineHistory} from './extensionInbox.js'
+test('saved messages and quoted text are searchable, with source-scoped keys and no draft leaks',()=>{
+  const entries=[
+    {id:'A',text:'回覆手帳',mine:true,delivery:'read',at:base},
+    {id:'B',text:'收到手帳',mine:false,quote:'藍色筆記本',at:base-1},
+    {id:'C',text:'未傳手帳',mine:true,delivery:'unsent',at:base-2},
+    {id:'D',text:'待查手帳',mine:true,delivery:'submitted',at:base-3}]
+  const saved=[item('instagram',7,'海邊',{exchanges:entries}),item('messenger',8,'午後',{exchanges:entries}),
+    item('instagram',10,'早上',{exchanges:entries,hasReply:true})]
+  const view=socialTimeline(combineHistory(saved),now)
+  const find=(query,opts={})=>searchMessages(view,{query,now,...opts})
+  assert.equal(find('手帳').length,8)
+  assert.equal(find('手帳',{direction:'sent'}).length,2)
+  assert.equal(find('手帳',{direction:'received'}).length,2)
+  const quote=find('藍色 收到',{source:'messenger'})
+  assert.equal(quote.length,1)
+  assert.equal(quote[0].id,'messenger/one')
+  assert.ok(quote[0].quoteHit&&quote[0].item.anchorKey==='inbox-8')
+  assert.equal(find('手帳',{tab:'unread'}).length,0)
+  const packet={items:saved.slice(0,2),sources:{messenger:'ready'},checks:{},off:[]}
+  const report=sourceReport(packet,'messenger',base)
+  assert.deepEqual([report.localMessages,report.waiting,report.receipts,report.incoming],[4,1,1,1])
+  assert.doesNotMatch(diagnosticSummary(packet,base),/筆記本|手帳|inbox-8|Ｋai/)
+  packet.sources.line='route'
+  packet.checks.retries={line:base+6000}
+  assert.match(sourceHealth(packet,'line',base).help,/6 秒/)
+})

@@ -2,7 +2,7 @@
 import {computed,nextTick,onMounted,ref,watch} from 'vue'
 import {Search,X,ChevronRight,ChevronDown,SlidersHorizontal,MessagesSquare,Smartphone,HardDrive,PanelTop,
  Languages,Palette,Volume2,VolumeX,Inbox,Users,FolderTree,LayoutTemplate,GitBranch,PanelsTopLeft,
- Activity,Orbit,Cable,Wrench,Plug,UserPlus,Bookmark,Files,Trash2,ListChecks,FlaskConical} from 'lucide-vue-next'
+ Activity,Orbit,Cable,Wrench,Plug,Puzzle,UserPlus,Bookmark,Files,Trash2,ListChecks,FlaskConical} from 'lucide-vue-next'
 import {tr,english,setEnglish} from './language'
 import Face from './Face.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
@@ -38,6 +38,7 @@ const groups=computed(()=>[
    option('tree',GitBranch,'對話分支','Chat branches','查看原始對話與分支','Find a conversation and its branches',{view:true})
  ]},
  {id:'ai',icon:Wrench,title:tr('AI 與工具','AI & tools'),items:[
+   p.community&&option('extensions',Puzzle,'擴充中心','Extensions','管理通訊平台、跨平台聯絡人與 Agent','Manage messaging connectors, linked people and agents',{keywords:'擴充 聯絡人 外掛 extension connector plugin sdk people'}),
    option('dot',Plug,'Agent 連線','Agent connections','登入、重新連線或管理私人 AI','Connect and manage private AI chats',{keywords:'登入 帳號 Claude Codex Dot Duet Muse Neon'}),
    option('health',Activity,'Agent 狀態','Agent status','檢查服務狀態與執行中的工作','Check availability and active jobs',{view:true}),
    option('shortcuts',Orbit,'Agent 快捷','Agent shortcuts','自訂側邊欄的 AI 捷徑','Choose AI shortcuts for the sidebar'),
@@ -46,7 +47,7 @@ const groups=computed(()=>[
    p.community&&option('pages',PanelTop,'自訂頁面','Custom pages','新增、隱藏或移除側邊欄頁面','Add or manage sidebar pages')
  ]},
  p.community&&{id:'devices',icon:Smartphone,title:tr('裝置與分享','Devices & sharing'),items:[
-   option('phone',Smartphone,'手機連線','Phone access','用自己的手機或平板開啟 Agent Hub','Use Agent Hub on your own phone or tablet',{note:doors('phone'),keywords:'Tailscale iPhone Android'}),
+   option('phone',Smartphone,'手機連線','Phone access','用自己的手機或平板開啟 NovaHub','Use NovaHub on your own phone or tablet',{note:doors('phone'),keywords:'Tailscale iPhone Android'}),
    option('guests',UserPlus,'邀請朋友','Guest access','決定如何讓朋友加入指定聊天室','Choose how guests join a room',{note:doors('guests'),keywords:'分享 連結 Tailscale'})
  ]},
  {id:'files',icon:HardDrive,title:tr('檔案與儲存','Files & storage'),items:[

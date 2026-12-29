@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "sample.pocket",
+  "name": "Pocket",
+  "kind": "messaging",
+  "runtime": "python",
+  "version": "1.0.0",
+  "description": "第二個離線平台，示範同名聯絡人與跨平台時間軸。",
+  "capabilities": [
+    "sync",
+    "sendText"
+  ]
+}

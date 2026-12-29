@@ -7,14 +7,16 @@ using System.Text;
 using System.Web.Script.Serialization;
 
 // A separate, atomic DPAPI envelope per source. Only retained notifications
-// and matched incoming LINE and IG text, never UIA handles or a whole LINE page.
+// and their local reply drafts, never UIA handles or a whole LINE page.
 sealed class NotificationHistory {
     internal const int Limit=512; // Per platform, including list snapshots.
     const int MaxJson=16777216, MaxBytes=33554432;
     internal long Removed(string source){return data.ContainsKey(source)?data[source].removed:0;}
     internal void Evicted(string source,int count){data[source].removed+=count;}
     internal sealed class Entry {
-        public string key,title,preview,windowsKey,threadKey,igRecipient;
+        public string key,title,preview,windowsKey,threadKey,igRecipient,reply;
+        public List<HistoryLine> trail;
+        public string fbOwner;
         public string lineSync,lineId,lineBody;
         public string messengerBody;
         public string igId,igBody;
@@ -100,13 +102,13 @@ sealed class NotificationHistory {
             if(saved==null||saved.version!=1||saved.entries==null||saved.windows==null||saved.pending==null||
                saved.igNames==null||saved.igDisplayNames==null||saved.igGroups==null||saved.choices==null||
                saved.inbox==null||saved.inbox.Count>Limit||saved.inbox.Values.Any(c=>c==null||c.remindAt<0||c.remindAt>253402300799999L)||
-               saved.entries.Count>Limit||saved.entries.Any(x=>x==null||String.IsNullOrEmpty(x.key)||
+               saved.entries.Count>Limit||saved.entries.Any(x=>x==null||!HistoryLine.Valid(x.trail)||!SocialNotifications.ValidReply(x.reply)||String.IsNullOrEmpty(x.key)||
                !(x.key.StartsWith(source+"-")||x.key.StartsWith("inbox-"))||x.title==null||x.preview==null)||
                saved.entries.Select(x=>x.key).Distinct().Count()!=saved.entries.Count)throw new InvalidDataException();
             data[source]=saved;
             seen.UnionWith(saved.windows.Where(k=>k!=null&&k.StartsWith(source+"-")));
             foreach(var x in saved.entries){
-                rows.Add(new SocialItem{source=source,key=x.key,title=x.title,preview=x.preview,at=x.at,sourceAt=x.sourceAt,dayOnly=x.dayOnly,clockCheckAt=x.clockCheckAt,
+                rows.Add(new SocialItem{source=source,key=x.key,title=x.title,preview=x.preview,reply=x.reply,trail=x.trail,fbOwner=x.fbOwner,at=x.at,sourceAt=x.sourceAt,dayOnly=x.dayOnly,clockCheckAt=x.clockCheckAt,
                     lineSync=x.lineSync,lineId=x.lineId,lineBody=x.lineBody,lineBatch=x.lineBatch,lineAttempts=x.lineAttempts,
                     lineOrder=x.lineOrder,lineAfter=x.lineAfter,lineRetry=x.lineRetry,
                     igId=x.igId,igBody=x.igBody,messengerBody=x.messengerBody,messengerOrder=x.messengerOrder,
@@ -132,6 +134,10 @@ sealed class NotificationHistory {
     internal static string InstagramAccount(string id){
         if(String.IsNullOrEmpty(id)||id.Length<4||id.Length>24||id[0]=='0'||id.Any(c=>c<'0'||c>'9'))return null;
         return Digest("instagram-viewer\n"+id);
+    }
+    internal static string Viewer(string source,string id){
+        var key=InstagramAccount(id);
+        return source=="instagram"?key:source=="messenger"&&key!=null?Digest("fb-viewer\n"+id):null;
     }
     internal static string TemporaryName(string hash){
         var code=Convert.FromBase64String(Digest("label\n"+hash));
@@ -246,14 +252,16 @@ sealed class NotificationHistory {
         Mark m;
         return data["line"].pending.TryGetValue(Key(r),out m)?m:null;
     }
-    internal bool Observe(string source,InboxRow r,long now,out bool dirty){
+    // shown answers whether a saved message of this chat already has this text. Asked only for a lower badge.
+    internal bool Observe(string source,InboxRow r,long now,out bool dirty,Func<InboxRow,bool> shown=null){
         var marks=data[source].pending;
         string id=Key(r);
         dirty=false;
         if(!r.unread){dirty=marks.Remove(id);return false;}
         var digest=Digest(r.preview);
         Mark last;
-        if(marks.TryGetValue(id,out last)&&(last.count>r.count&&r.count>0||last.digest==digest&&last.count>=r.count)){
+        if(marks.TryGetValue(id,out last)&&(last.digest==digest&&last.count>=r.count||
+           last.count>r.count&&r.count>0&&shown!=null&&shown(r))){
             if(last.count!=r.count){last.count=r.count;last.digest=digest;dirty=true;}
             return false;
         }
@@ -263,7 +271,23 @@ sealed class NotificationHistory {
         return true;
     }
     internal void Received(string source,long at){data[source].last=Math.Max(data[source].last,at);}
-    internal void Save(string source,List<SocialItem> rows,HashSet<string> seen){
+    // A record that has to survive a power cut waits for the disk, first with its bytes, then with its name.
+    internal static int Flushed;
+    // A brief reader can deny replacement on Windows. Retry only while both
+    // names still exist. Never delete the prior snapshot to force a save.
+    internal static void CommitSnapshot(string temp,string file){
+        if(!File.Exists(file)){File.Move(temp,file);return;}
+        for(int i=0;;i++){
+            try{File.Replace(temp,file,null);return;}
+            catch(IOException ex){
+                int code=ex.HResult&0xffff;
+                if(i>=4||(code!=32&&code!=1175)||!File.Exists(temp)||!File.Exists(file))throw;
+                System.Threading.Thread.Sleep(6<<i);
+            }
+        }
+    }
+    static void ToDisk(FileStream file){file.Flush(true);Flushed++;}
+    internal void Save(string source,List<SocialItem> rows,HashSet<string> seen,bool durable=false){
         if(unreadable.Contains(source))return;
         var file=FileFor(source);
         var temp=file+".new";
@@ -279,7 +303,7 @@ sealed class NotificationHistory {
                 foreach(string id in state.inbox.Keys.Where(k=>!retained.Contains(k)).ToList())state.inbox.Remove(id);
             }
             state.clockVersion=1;
-            state.entries=rows.Where(x=>x.source==source).Select(x=>new Entry{key=x.key,title=x.title,preview=x.preview,clockCheckAt=x.clockCheckAt,
+            state.entries=rows.Where(x=>x.source==source).Select(x=>new Entry{key=x.key,title=x.title,preview=x.preview,reply=x.reply,trail=x.trail,fbOwner=x.fbOwner,clockCheckAt=x.clockCheckAt,
                 lineSync=x.lineSync,lineId=x.lineId,lineBody=x.lineBody,lineBatch=x.lineBatch,lineAttempts=x.lineAttempts,
                 lineOrder=x.lineOrder,lineAfter=x.lineAfter,lineRetry=x.lineRetry,
                 igId=x.igId,igBody=x.igBody,messengerBody=x.messengerBody,messengerOrder=x.messengerOrder,
@@ -299,13 +323,25 @@ sealed class NotificationHistory {
                 // A writer must never replace a usable archive with one the reader rejects.
                 if(encrypted.Length>MaxBytes||state.entries.Count>Limit)throw new InvalidDataException();
                 Directory.CreateDirectory(folder);
-                File.WriteAllBytes(temp,encrypted);
-                if(File.Exists(file))File.Replace(temp,file,null);
-                else File.Move(temp,file);
+                using(var disk=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None)){
+                    disk.Write(encrypted,0,encrypted.Length);
+                    if(durable)ToDisk(disk);
+                }
+                CommitSnapshot(temp,file);
+                if(durable)using(var disk=new FileStream(file,FileMode.Open,FileAccess.Write,FileShare.Read))ToDisk(disk);
                 errors.Remove(source);
             }finally{Array.Clear(bytes,0,bytes.Length);}
         }catch(Exception){errors.Add(source);}
         finally{try{if(File.Exists(temp))File.Delete(temp);}catch(Exception){errors.Add(source);}}
+    }
+    internal bool WriteReply(SocialItem item,string text,List<SocialItem> rows,HashSet<string> seen){
+        if(unreadable.Contains(item.source))return false;
+        string old=item.reply;
+        item.reply=text;
+        Save(item.source,rows,seen);
+        if(!errors.Contains(item.source))return true;
+        item.reply=old;
+        return false;
     }
     internal bool Prune(string source,List<SocialItem> kept,HashSet<string> seen){
         if(Error||unreadable.Contains(source))return false;

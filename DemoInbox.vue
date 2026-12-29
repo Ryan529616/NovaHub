@@ -1,11 +1,12 @@
 <script setup>
 import {ref,onMounted,nextTick} from 'vue'
-import {RotateCcw,X,FlaskConical,Inbox,MessagesSquare,Settings2,Sun,Moon} from 'lucide-vue-next'
+import {RotateCcw,X,FlaskConical,Compass,Inbox,MessagesSquare,Settings2,Sun,Moon} from 'lucide-vue-next'
 import {tr} from './language'
+import DailyDesk from './DailyDesk.vue'
 import SocialInbox from './SocialInbox.vue'
 import MessageBox from './MessageBox.vue'
 const emit=defineEmits(['close'])
-const dialog=ref(null),inbox=ref(null),run=ref(0)
+const dialog=ref(null),inbox=ref(null),run=ref(0),desk=ref(null)
 const page=ref('inbox'),draft=ref(''),log=ref(null),sent=ref([])
 const initialTheme=document.documentElement.dataset.theme==='dark'?'dark':'light'
 const theme=ref(initialTheme)
@@ -23,6 +24,7 @@ function quit(){
   emit('close')
 }
 function hotkey(e){
+  if(desk.value?.open)return
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
     e.preventDefault();if(page.value==='inbox')inbox.value?.search()
   }
@@ -36,12 +38,15 @@ function hotkey(e){
     <button type="button" @click="reset"><RotateCcw/>{{tr('重設','Reset')}}</button>
     <button type="button" class="end-demo" @click="quit"><X/>{{tr('離開示範','Exit demo')}}</button>
   </header>
+  <DailyDesk :key="'desk-'+run" ref="desk" demo can-open :rows="inbox?.sampleRows||[]" :sites="[]" :rooms="[]" :destinations="[]"
+    @locate="(id,key)=>{page='inbox';nextTick(()=>inbox?.open('',id,true,key))}"/>
   <div class="demo-body">
     <nav :aria-label="tr('示範工作區','Demo workspace')">
+      <button data-demo-tab="desk" @click="desk?.show()"><Compass/>Nova Deck</button>
       <button v-for="[tab,icon,label] in [['inbox',Inbox,tr('收件匣','Inbox')],['chat',MessagesSquare,tr('聊天室','Chat')],['settings',Settings2,tr('設定','Settings')]]"
         :key="tab" :data-demo-tab="tab" :aria-pressed="page===tab" @click="page=tab"><component :is="icon"/>{{label}}</button>
     </nav>
-    <div v-show="page==='inbox'" class="sample-inbox"><SocialInbox :key="run" ref="inbox" demo active @close="quit"/></div>
+    <div v-show="page==='inbox'" class="sample-inbox"><SocialInbox :key="run" ref="inbox" demo active @close="quit" @save-card="m=>desk?.show('saved',m)" @daily="t=>desk?.show(t)" :starred="desk?.starred"/></div>
     <section v-show="page==='chat'" class="sample-chat">
       <div class="sample-title"><b>{{tr('週末單車計畫','Saturday ride')}}</b><span>{{tr('虛構對話，沒有連接 AI。你輸入的文字只在這裡顯示。','Sample chat. No AI is connected. Your text stays here.')}}</span></div>
       <div class="sample-log" ref="log">
@@ -88,6 +93,7 @@ function hotkey(e){
 .sample-settings button{margin-right:9px;padding:12px 18px;border:1px solid var(--line)}
 @media(max-width:750px){.demo-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}.demo-body nav{grid-row:2;flex-direction:row;padding:5px;border-top:1px solid var(--line)}.demo-body nav button{flex:1;padding:7px;flex-direction:row}.sample-compose{padding:8px}}
 .demo-screen::backdrop{background:var(--paper)}
+@media(max-width:460px){.demo-body nav button{flex-direction:column;padding:4px;gap:2px;font-size:11px;min-width:0}.demo-body nav svg{flex:none;width:16px;height:16px}}
 .demo-bar{display:flex;align-items:center;gap:15px;background:var(--desk-tint);padding:10px 18px;color:var(--ink);border-bottom:1px solid var(--line);flex-wrap:wrap}
 .demo-bar strong,.demo-bar button{display:flex;align-items:center;gap:6px;font-size:14px}
 .demo-bar strong{color:var(--desk-ink)}

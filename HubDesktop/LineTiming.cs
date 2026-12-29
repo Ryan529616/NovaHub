@@ -17,6 +17,7 @@ sealed class LineTiming {
         internal long low,high,captured;
         internal int version;
         internal int batch;
+        internal bool both;
         internal int Pages {get{return 1+(Math.Max(1,Math.Min(batch,300))-1)/50;}}
         internal bool Same(Query other){
             return other!=null&&key==other.key&&thread==other.thread&&title==other.title&&preview==other.preview&&
@@ -95,8 +96,8 @@ sealed class LineTiming {
             if(x.lineSync!=null)continue;
             if(x.nativeAt>0&&x.resolution!=60)continue;
             if(i>=5&&Day(Clock(x))<Day(cutoff))continue;
-            if(requested==null&&(x.clockCheckAt>now-6*3600000L||
-                rows.Any(y=>y.source=="line"&&x.threadKey==y.threadKey&&y.clockCheckAt>now-600000L)))continue;
+            if(requested==null&&(!Rested(now,x.clockCheckAt,6*3600000L)||
+                rows.Any(y=>y.source=="line"&&x.threadKey==y.threadKey&&!Rested(now,y.clockCheckAt,600000))))continue;
             if(rows.Any(y=>y.source=="line"&&y!=x&&(y.title==x.title&&y.threadKey!=x.threadKey||
                 y.threadKey==x.threadKey&&y.preview==x.preview&&Day(Clock(y))==Day(Clock(x)))))continue;
             var q=Candidate(x,page,now,version);
@@ -104,6 +105,7 @@ sealed class LineTiming {
         }
         return null;
     }
+    static bool Rested(long now,long last,long wait){return InboxRecovery.Reached(now,last+wait,wait);}
     bool Finish(string reason){state=reason;active=null;return true;}
     internal bool Step(InboxPage page,List<SocialItem> rows,long now,int version,Func<bool> save){
         try{
@@ -138,7 +140,8 @@ sealed class LineTiming {
                 corrected++;
                 return Finish("corrected");
             }
-            if(now<backoff||now-lastStart<90000||rows.Any(x=>x.source=="line"&&x.clockCheckAt>now-90000))return false;
+            if(!InboxRecovery.Reached(now,backoff,1800000)||!Rested(now,lastStart,90000)||
+               rows.Any(x=>x.source=="line"&&!Rested(now,x.clockCheckAt,90000)))return false;
             var next=Pick(page,rows,now,version,null);
             if(next==null){active=null;return false;}
             if(!next.Same(active)){active=next;return false;}
@@ -225,11 +228,11 @@ static class RelayTime {
             // and this desktop notification belong to the same conversation.
             if(!p.Rows.Any(x=>x.Who=="other"&&x.At>=q.low&&x.At<=q.high&&SocialNotifications.Plain(x.Text,150)==q.preview))
                 return new LineTiming.Result("no-match");
-            // Preserve repeated identical replies. No sender identifiers, own
-            // messages, or the full page cross the WebView boundary.
+            // Only a separate foreground action may reveal both sides of the page.
+            // A background time lookup and the ordinary peek remain incoming only.
             return new LineTiming.Result("ok"){
-                incoming=p.Rows.Reverse().Where(x=>x.Who=="other").OrderByDescending(x=>x.At).Take(5)
-                    .Select(x=>new Message{Who="other",At=x.At,Text=x.Text.Length>4096?SocialNotifications.Plain(x.Text,4096):x.Text}).ToArray(),
+                incoming=(q.both?p.Rows.OrderBy(x=>x.At).Take(50):p.Rows.Reverse().Where(x=>x.Who=="other").OrderByDescending(x=>x.At).Take(5))
+                    .Select(x=>new Message{Who=x.Who,At=x.At,Text=x.Text.Length>4096?SocialNotifications.Plain(x.Text,4096):x.Text}).ToArray(),
                 partial=p.Unreadable>0||p.NonText>0||p.Examined!=p.Rows.Length
             };
         }

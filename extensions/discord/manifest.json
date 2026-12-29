@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "web.discord",
+  "name": "Discord",
+  "version": "1.0.0",
+  "kind": "web",
+  "runtime": "webview2",
+  "description": "Discord 個人帳號 · 在 NovaHub 內使用官方網頁，登入環境獨立。",
+  "capabilities": [
+    "openOfficial"
+  ],
+  "home": "https://discord.com/app"
+}
