@@ -2,7 +2,8 @@
 import {ref,computed,onMounted,onUnmounted,nextTick,watch} from 'vue'
 import {Search,FolderHeart,Clock3,X,Star,Sparkles,Bookmark,ArrowUpRight,Settings2,SquareStack,Sunrise,Plus,Check,Ellipsis,PanelTopOpen,LockKeyhole,Share2,ArrowLeft,Puzzle,Mail,ChevronRight,Pin,Trash2} from 'lucide-vue-next'
 import {tr,english} from './language'
-import {inboxId} from './socialDisplay'
+import {inboxId,socialInitial} from './socialDisplay'
+import SocialText from './SocialText.vue'
 import {brands} from './extensionInbox'
 import {freshDesk,uid,stampOf,indexMessages,bodyOf,tokenOf,linkOf,later,dateField,catchUp,classify,pendingHint} from './dailyDesk'
 import SocialAvatar from './SocialAvatar.vue'
@@ -393,14 +394,14 @@ defineExpose({show,open,busy,overdue,starred,locate,nextUnread,newText,answer,fo
        <button @click="filter=filter?'':'unread'" :aria-pressed="!!filter">{{tr('未讀','Unread')}}</button>
       </div>
       <div v-if="starred.length&&!q" class="d-favorites">
-       <button v-for="m in starred" :key="inboxId(m)" @click="locate(m)"><Star/>{{m.title}}<small>{{platform(m.source)}}</small></button>
+       <button v-for="m in starred" :key="inboxId(m)" @click="locate(m)"><Star/><span><SocialText :text="m.title||''"/></span><small>{{platform(m.source)}}</small></button>
       </div>
       <div class="d-line d-section"><h3>{{q?tr('搜尋結果','Results'):tr('最近對話','Recent chats')}}</h3><span class="d-fill"></span><small>{{tr('↑ ↓ 選擇　Enter 開啟','↑ ↓ select · Enter open')}}</small></div>
       <div v-for="(v,i) in matching" :key="i" class="d-hit" :class="{current:i===selected}">
        <button class="d-result" @click="choose(v)">
         <span v-if="v.m" class="d-person" :class="{fresh:v.m.unread}"><SocialAvatar :item="v.m" :app="{name:platform(v.m.source),icon:icons[v.m.source]||MessagesSquare}"/></span>
-        <span v-else class="d-symbol">{{v.title.slice(0,1)}}</span>
-        <span class="d-fill"><strong>{{v.title}}</strong><small>{{v.desc||v.m&&tr('只有通知，沒有內文','Preview unavailable')}}</small></span>
+        <span v-else class="d-symbol"><SocialText :text="socialInitial(v.title)"/></span>
+        <span class="d-fill"><strong><SocialText :text="v.title"/></strong><small><SocialText :text="v.desc||(v.m?tr('只有通知，沒有內文','Preview unavailable'):'')"/></small></span>
         <small v-if="v.m">{{platform(v.m.source)}}<br>{{when(stampOf(v.m))}}</small>
        </button>
        <template v-if="v.m">
@@ -428,7 +429,7 @@ defineExpose({show,open,busy,overdue,starred,locate,nextUnread,newText,answer,fo
        <h3 v-if="g.items.length">{{g.title}} · {{g.items.length}}</h3>
        <div v-for="m in g.items.slice(0,limit)" :key="tokenOf(m)" class="d-line d-arrival">
         <input type="checkbox" v-model="marked" :value="tokenOf(m)" :disabled="!bodyOf(m)||marked.length>=10&&!marked.includes(tokenOf(m))">
-        <button class="d-result" @click="locate(m)"><span class="d-fill"><strong>{{m.title}} · {{platform(m.source)}}</strong><small>{{bodyOf(m)||'—'}}</small></span></button>
+        <button class="d-result" @click="locate(m)"><span class="d-fill"><strong><SocialText :text="m.title||''"/> · {{platform(m.source)}}</strong><small><SocialText :text="bodyOf(m)||'—'"/></small></span></button>
         <button @click="edit(m,'reply')"><Clock3/>{{tr('稍後','Later')}}</button>
        </div>
       </template>
@@ -458,11 +459,11 @@ defineExpose({show,open,busy,overdue,starred,locate,nextUnread,newText,answer,fo
        <p v-if="!saved.length" class="d-empty">{{tr('這裡還沒有項目。在收件匣按訊息旁的書籤，或在這裡新增。','Use the bookmark beside a message or create an item here.')}}</p>
        <article v-for="c in saved.slice(0,limit)" :key="c.id" class="d-card" @touchstart.passive="touch={id:c.id,x:$event.touches[0].clientX,y:$event.touches[0].clientY}" @touchend.passive="swipe($event,c)">
         <div class="d-line"><input type="checkbox" :value="c.id" v-model="marked" :disabled="!c.text||marked.length>=10&&!marked.includes(c.id)">
-         <button class="d-fill d-caption" @click="editor={...c}">{{c.title}}</button>
+         <button class="d-fill d-caption" @click="editor={...c}"><span><SocialText :text="c.title"/></span></button>
          <small>{{c.source?platform(c.source)+' · ':''}}{{status[c.state]}}</small>
          <button @click="editor={...c}"><Ellipsis/></button>
         </div>
-        <p class="d-copy">{{c.text}}</p>
+        <p class="d-copy"><SocialText :text="c.text||''"/></p>
         <img v-if="c.file?.startsWith('data:image/')" class="d-image" :src="c.file" alt="">
         <a v-if="c.file" :href="c.file" :download="c.filename">{{c.filename}}</a>
         <div class="d-line d-wrap"><small class="d-fill">{{c.tags}} {{c.due?when(c.due):''}}</small><b v-if="hint(c)" class="d-tag">{{reasons[hint(c)]}}</b></div>
