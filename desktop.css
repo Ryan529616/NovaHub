@@ -531,7 +531,7 @@ html.row-dragging,html.row-dragging *{cursor:grabbing!important;user-select:none
 }
 
 
-/* Local Nexus preview. Leave the owner's accent and contrast preferences in control. */
+/* NovaHub desktop. Leave the owner's accent and contrast preferences in control. */
 :root{--hub-rail:#1b2036;--hub-rail-text:#d5ddf5}
 :root[data-theme=dark]{--hub-rail:#121522;--hub-rail-text:#bac3df}
 .owner-rail{padding-top:11px;gap:8px}

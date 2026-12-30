@@ -43,8 +43,8 @@ static class InstalledHub {
 }
 
 sealed class HubRelease {
-    internal const string Repo="https://github.com/Ryan529616/agent-hub";
-    internal const string Latest="https://api.github.com/repos/Ryan529616/agent-hub/releases/latest";
+    internal const string Repo="https://github.com/Ryan529616/NovaHub";
+    internal const string Latest="https://api.github.com/repos/Ryan529616/NovaHub/releases/latest";
     const int Limit=160*1024*1024;
     internal sealed class Asset {
         public string name{get;set;} public string state{get;set;} public string browser_download_url{get;set;}
@@ -69,7 +69,7 @@ sealed class HubRelease {
            doc.html_url!=Repo+"/releases/tag/"+doc.tag_name)throw new InvalidDataException("Not a stable release");
         string version=doc.tag_name.Substring(1);
         if(Parse(version)<=Parse(current))return null;
-        return new HubRelease{Number=version,Setup=Get(doc,"Agent-Hub-"+version+"-setup.exe",Limit),
+        return new HubRelease{Number=version,Setup=Get(doc,"NovaHub-"+version+"-setup.exe",Limit),
             Checksums=Get(doc,"SHA256SUMS.txt",65536)};
     }
     static Asset Get(Entry release,string name,int limit){
@@ -96,7 +96,7 @@ sealed class HubRelease {
         var elapsed=System.Diagnostics.Stopwatch.StartNew();
         for(int hop=0;hop<=3;hop++){
             var req=(HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent="AgentHub-Windows-Updater";req.Accept=address==Latest?"application/vnd.github+json":"application/octet-stream";
+            req.UserAgent="NovaHub-Windows-Updater";req.Accept=address==Latest?"application/vnd.github+json":"application/octet-stream";
             req.AllowAutoRedirect=false;req.UseDefaultCredentials=false;req.Timeout=18000;req.ReadWriteTimeout=18000;
             req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             using(var res=(HttpWebResponse)req.GetResponse()){

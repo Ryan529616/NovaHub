@@ -1,4 +1,4 @@
-"""The owner's own Tailscale, for reaching Agent Hub from outside this computer.
+"""The owner's own Tailscale, for reaching NovaHub from outside this computer.
 
 An address is opened in Tailscale's foreground mode. It exists only while the program started here runs, and Tailscale
 refuses a port that is already in use, so nothing the owner set up there is ever changed or replaced.

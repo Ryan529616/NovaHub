@@ -4,11 +4,11 @@
 
 米娜在 LINE 改了集合地點，阿樂在 IG 問要不要幫你留咖啡店的座位。你可以在同一個視窗找到兩則訊息，把邀約收進行程，記下還沒回覆的人。AI 聊天室保留獨立清單。
 
-**[下載 NovaHub v0.7.0 Windows x64 安裝包](https://github.com/Ryan529616/agent-hub/releases/download/v0.7.0/Agent-Hub-0.7.0-setup.exe)** · [版本說明與檢查碼](https://github.com/Ryan529616/agent-hub/releases/tag/v0.7.0) · [36 秒繁中示範影片](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub-zh-TW.mp4) · [English](README.md)
+**[下載 NovaHub v0.7.1 Windows x64 安裝包](https://github.com/Ryan529616/NovaHub/releases/download/v0.7.1/NovaHub-0.7.1-setup.exe)** · [版本說明與檢查碼](https://github.com/Ryan529616/NovaHub/releases/tag/v0.7.1) · [36 秒繁中示範影片](https://github.com/Ryan529616/NovaHub/raw/refs/heads/main/docs/novahub-zh-TW.mp4) · [English](README.md)
 
 **不用登入就能試。** 第一次開啟選「先用範例試試」。打開 IG 的咖啡邀約，按書籤，選「週六單車行」和「等我回覆」。再到「Nova Deck → 離開期間」勾選兩則訊息，預覽整理行程的提問。示範模式不會呼叫 AI。
 
-**已安裝 Agent Hub？** 直接安裝到原本的位置即可。NovaHub 沿用原本的安裝識別、資料目錄與更新來源。安裝檔保留 `Agent-Hub-` 開頭，舊版才能偵測更新。按 **Ctrl+Alt+K** 叫出 **Nova Deck**，搜尋對話、追蹤待回覆的訊息，或整理同一個主題的資料。
+**從 v0.7.0 或更早版本升級？** 因為 GitHub 倉庫和安裝檔已改名，舊版無法自動取得本次更新。請儲存工作、從系統匣退出，手動執行一次 `NovaHub-0.7.1-setup.exe`，安裝到原位置即可保留登入、設定和資料。無須先解除安裝。v0.7.1 起會從新倉庫檢查更新。
 
 安裝檔尚未簽章。社群連線預設關閉，採非官方方式連接，可能影響帳號使用。登入前請先看[連線風險](#兩個預設關閉的功能)與[資料保存方式](#資料放在哪裡)。
 
@@ -17,7 +17,7 @@
   <img src="docs/inbox-tour-zh-TW.gif" alt="打開 Instagram 咖啡邀約，加入週六單車行並標為等我回覆">
 </picture>
 
-*v0.7.0 示範模式，使用虛構訊息。* [完整收件匣](docs/social-inbox-zh-TW.png) · [Nova Deck](docs/desk-zh-TW.png) · [離開期間](docs/catch-up-zh-TW.png)
+*v0.7.1 示範模式，使用虛構訊息。* [完整收件匣](docs/social-inbox-zh-TW.png) · [Nova Deck](docs/desk-zh-TW.png) · [離開期間](docs/catch-up-zh-TW.png)
 
 <details>
 <summary>查看初次設定和示範模式的操作範圍</summary>
@@ -53,10 +53,10 @@
 
 支援 64 位元 Windows 10 1809 以上與 Windows 11，目前已在 Windows 11 測試。網頁連線需要 Microsoft Edge WebView2。
 
-1. 下載[安裝檔](https://github.com/Ryan529616/agent-hub/releases/download/v0.7.0/Agent-Hub-0.7.0-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.7.0/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
+1. 下載[安裝檔](https://github.com/Ryan529616/NovaHub/releases/download/v0.7.1/NovaHub-0.7.1-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/NovaHub/releases/download/v0.7.1/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
 
    ```powershell
-   Get-FileHash .\Agent-Hub-0.7.0-setup.exe -Algorithm SHA256
+   Get-FileHash .\NovaHub-0.7.1-setup.exe -Algorithm SHA256
    ```
 
 2. 首次啟動可以打開社群收件匣、試用範例，或設定 AI 聊天室。選社群後，下次會優先開啟收件匣。是否允許讀取通知會另外詢問。升級使用者保留原本的啟動方式。
@@ -74,7 +74,7 @@
 
 </details>
 
-從原版 0.2.0 升級，需要先儲存工作、從系統匣退出，再安裝到原本的位置。0.3.0 起可以選擇開啟[閒置時自動更新](#windows-自動更新)。
+從 v0.7.0 或更早版本手動升級一次後，可繼續使用[閒置時自動更新](#windows-自動更新)。
 
 <details>
 <summary>查看新版設定畫面</summary>
@@ -101,7 +101,7 @@
 
 **使用擴充。** Nova Deck 的本機市集可以檢視套件，安裝前請核對權限與程式碼。社群程式碼沒有沙盒隔離，會以你的 Windows 使用者權限執行，也可能連線到外部。額外帳號使用獨立網站登入。程式不會自動加入額外網站。
 
-**Nova Deck**（視窗內 Ctrl+Shift+K，Windows 全域預設 Ctrl+Alt+K）可以搜尋 `@人名`、`#文字`、`/操作`、`>網站或聊天室` 或 `?想問的事`。「離開期間」只依本機確知時間的來訊分類，首次預設回看 24 小時，也可設定閱讀進度。待回覆由你確認完成。提醒需要 Hub 執行中。
+**Nova Deck**（視窗內 Ctrl+Shift+K，Windows 全域預設 Ctrl+Alt+K）可以搜尋 `@人名`、`#文字`、`/操作`、`>網站或聊天室` 或 `?想問的事`。「離開期間」只依本機確知時間的來訊分類，首次預設回看 24 小時，也可設定閱讀進度。待回覆由你確認完成。提醒需要 NovaHub 執行中。
 
 - 訊息旁的書籤可保留獨立副本，設定標籤、提醒、Spaces 主題及分享草稿。刪除來源後副本仍在，請到收藏夾另行移除。Nova Deck 使用 Windows 帳號加密，最多 800 筆、每個附件 1.5 MB，加密檔上限 16 MiB。匯出設定 JSON 是明文，含主題名稱、擴充清單、網站網域與自訂提示詞，請先檢查。
 - 在偏好設定更換快速鍵或關閉全域快捷鍵。Ctrl+Alt 搭配 P 切換隱私遮罩、M 切換迷你置頂、U 到下一則未讀、B 收藏目前訊息、句點切換網站。遮罩只遮住 NovaHub，專注模式不修改原生平台通知。
@@ -237,7 +237,7 @@ NovaHub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄�
 
 ## Windows 自動更新
 
-原始 v0.2.0 安裝檔尚未包含自動更新。從 v0.3.0 起，可在 Windows 右下角的 NovaHub 圖示按右鍵，選「軟體更新」。可按「立即檢查更新」，或勾選「閒置時自動更新」。取消勾選即可停用，設定只影響目前的 Windows 使用者。
+從 v0.7.1 起，可在 Windows 右下角的 NovaHub 圖示按右鍵，選「軟體更新」。可按「立即檢查更新」，或勾選「閒置時自動更新」。取消勾選即可停用，設定只影響目前的 Windows 使用者。
 
 啟用後，程式在啟動時及執行中每 6 小時查詢一次本專案的 GitHub 正式版。收回系統匣滿兩分鐘後，仍須等背景工作、待確認操作、登入和上傳結束，並確認沒有待送草稿。其他連線或未完成編輯也可能延後更新。安裝後會在背景重開。若安裝失敗，會嘗試回復原程式並暫停該版本。
 
@@ -245,10 +245,10 @@ NovaHub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄�
 
 ## 驗證 Windows 建置來源
 
-v0.7.0 安裝檔尚未經 Windows Authenticode 簽章。GitHub 的[建置流程](.github/workflows/windows.yml)會在 Windows 執行測試、建置並核對安裝檔。推送版本標籤時，獨立工作會建立 GitHub 來源證明。安裝前可用 GitHub CLI 核對工作流程及標籤。
+v0.7.1 安裝檔尚未經 Windows Authenticode 簽章。GitHub 的[建置流程](.github/workflows/windows.yml)會在 Windows 執行測試、建置並核對安裝檔。推送版本標籤時，獨立工作會建立 GitHub 來源證明。安裝前可用 GitHub CLI 核對工作流程及標籤。
 
 ```powershell
-gh attestation verify .\Agent-Hub-0.7.0-setup.exe -R Ryan529616/agent-hub --signer-workflow Ryan529616/agent-hub/.github/workflows/windows.yml --source-ref refs/tags/v0.7.0 --deny-self-hosted-runners
+gh attestation verify .\NovaHub-0.7.1-setup.exe -R Ryan529616/NovaHub --signer-workflow Ryan529616/NovaHub/.github/workflows/windows.yml --source-ref refs/tags/v0.7.1 --deny-self-hosted-runners
 ```
 
 這項驗證由使用者執行。內建更新程式仍核對 GitHub 檔案摘要及 SHA-256。發行者若已有受信任的程式碼簽署憑證，可在本機使用 `python installer\pack.py --sign-thumbprint <40位十六進位指紋>`。流程透過 Windows SDK SignTool 選用目前使用者的 My 憑證庫，簽署桌面程式、內嵌更新程式、背景助手、歷史讀取程式和安裝檔，要求有效時間戳記。驗證失敗時停止。雜湊鎖定的 LINE 讀取程式與第三方檔案保留原樣。
@@ -258,8 +258,8 @@ gh attestation verify .\Agent-Hub-0.7.0-setup.exe -R Ryan529616/agent-hub --sign
 需要 Windows、[python.org](https://www.python.org/downloads/windows/) 的 Python 3.14、Node.js、Go、.NET Framework 4.8 的開發工具、Windows SDK 10.0.22621、NuGet 套件 `Microsoft.Web.WebView2` 1.0.3719.77 和 Inno Setup 6。
 
 ```powershell
-git clone https://github.com/Ryan529616/agent-hub
-cd agent-hub
+git clone https://github.com/Ryan529616/NovaHub
+cd NovaHub
 npm ci
 npm run build
 git clone https://github.com/beeper/line ..\line
@@ -268,7 +268,7 @@ git -C ..\line checkout 0b3e569368023ea1e27dedc1f5943fef7ac72323
 python installer\pack.py
 ```
 
-成品在 `out`。發版時請同步 `server.py`、`package.json` 和鎖定檔中的版本，把 `Agent-Hub-X.Y.Z-setup.exe` 與建置產生的 `SHA256SUMS.txt` 一起上傳至對應的 `vX.Y.Z` 正式版，並標為 Latest。更新程式略過草稿與預發版。`LineReader.exe` 換過之後，要把新的 SHA-256 填進 `HubDesktop\LineTiming.cs`，桌面程式只會執行它認得的那一個。
+成品在 `out`。發版時請同步 `server.py`、`package.json` 和鎖定檔中的版本，把 `NovaHub-X.Y.Z-setup.exe` 與建置產生的 `SHA256SUMS.txt` 一起上傳至對應的 `vX.Y.Z` 正式版，並標為 Latest。更新程式略過草稿與預發版。`LineReader.exe` 換過之後，要把新的 SHA-256 填進 `HubDesktop\LineTiming.cs`，桌面程式只會執行它認得的那一個。
 
 不打包也能直接跑：安裝 `requirements.txt` 的套件、建好頁面後執行 `python server.py`，再打開 `http://127.0.0.1:8780`。社群來訊需要桌面程式。
 
@@ -284,7 +284,7 @@ node --test "test_*.mjs"
 
 ## 回報問題或分享用法
 
-你最常在哪兩個 App 之間來回切換？歡迎在 [GitHub Issues](https://github.com/Ryan529616/agent-hub/issues/new) 描述希望一次做完的事。回報錯誤時，請附 Windows 與 NovaHub 版本、平台和能重現問題的虛構範例。請勿上傳真實訊息、聯絡人照片、憑證、登入目錄或資料庫。
+你最常在哪兩個 App 之間來回切換？歡迎在 [GitHub Issues](https://github.com/Ryan529616/NovaHub/issues/new) 描述希望一次做完的事。回報錯誤時，請附 Windows 與 NovaHub 版本、平台和能重現問題的虛構範例。請勿上傳真實訊息、聯絡人照片、憑證、登入目錄或資料庫。
 
 ## 授權
 

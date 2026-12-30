@@ -234,7 +234,7 @@ export function switchTemplate(view){h.editor.layout=preset(view)}
 export function exportTheme(){
   const data={schema:'agenthub.layout.v1',name:h.editor.name,layout:h.editor.layout}
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
-  const a=document.createElement('a');a.href=url;a.download='agent-hub-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)
+  const a=document.createElement('a');a.href=url;a.download='novahub-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)
 }
 export async function importTheme(event){
   const el=event.target

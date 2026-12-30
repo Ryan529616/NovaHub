@@ -1,1 +1,1 @@
-"""Agent Hub companion UI and storage."""
+"""NovaHub companion UI and storage."""

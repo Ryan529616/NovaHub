@@ -35,7 +35,7 @@ class CommunityOwner:
         return self.store.api(self.namespace+tab, body, local_owner=True)
 
     def follow(self, name):
-        """The name from Agent Hub's settings is also used here, unless the owner picked another one for this space."""
+        """The name from NovaHub's settings is also used here, unless the owner picked another one for this space."""
         with self.store.tx() as db:
             row=db.execute('SELECT id,name FROM users WHERE space IS NULL').fetchone()
             if row and row['name']==self.named and not db.execute(

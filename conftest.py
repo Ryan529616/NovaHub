@@ -1,4 +1,4 @@
-# Tests never use the data of an installed Agent Hub.
+# Tests never use the data of an installed NovaHub.
 import os
 import tempfile
 

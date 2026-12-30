@@ -37,12 +37,12 @@ $env:ISCC=(Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
 if(!$env:ISCC){$env:ISCC=Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'}
 if(!(Test-Path -LiteralPath $env:ISCC)){throw 'Inno Setup 6 is missing'}
 python installer/pack.py
-$name="Agent-Hub-$version-setup.exe"
+$name="NovaHub-$version-setup.exe"
 $file=Get-Item -LiteralPath "out\$name"
 if($file.VersionInfo.ProductVersion.Trim() -ne $version){throw 'Incorrect Windows version'}
 if((Get-Content out\SHA256SUMS.txt -Raw).Trim() -cne ((Get-FileHash $file.FullName).Hash.ToLowerInvariant()+'  '+$name)){throw 'Checksum mismatch'}
-if(Get-ChildItem -LiteralPath 'out\Agent Hub' -File -Recurse |Where-Object Extension -in '.dpapi','.db','.sqlite','.sqlite3','.log','.use-relay','.pfx','.pem','.key'){throw 'Unexpected personal files'}
-$root=(Resolve-Path -LiteralPath 'out\Agent Hub').Path
+if(Get-ChildItem -LiteralPath 'out\NovaHub' -File -Recurse |Where-Object Extension -in '.dpapi','.db','.sqlite','.sqlite3','.log','.use-relay','.pfx','.pem','.key'){throw 'Unexpected personal files'}
+$root=(Resolve-Path -LiteralPath 'out\NovaHub').Path
 Get-ChildItem -LiteralPath $root -File -Recurse | ForEach-Object {
     [ordered]@{path=[IO.Path]::GetRelativePath($root,$_.FullName);sha=(Get-FileHash -LiteralPath $_.FullName).Hash}
 } | ConvertTo-Json | Set-Content -LiteralPath out/payload-manifest.json -Encoding utf8NoBOM

@@ -1,6 +1,6 @@
 """Pictures in the chat list: the owner's own choice, then the provider's official one, then the drawn face.
 
-Agent Hub carries no provider artwork. The icons of Duet and Muse are read from their own page when it is opened
+NovaHub carries no provider artwork. The icons of Duet and Muse are read from their own page when it is opened
 (DotBackground.cs), and Dot's from the ChatGPT app when that is installed on this computer.
 """
 import base64

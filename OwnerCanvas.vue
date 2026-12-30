@@ -100,7 +100,7 @@ function download(){
   const {grid,tint,dense}=appearance.value
   const file=new Blob([JSON.stringify({schema:'agenthub.desktop.v1',grid,tint,dense},null,2)],{type:'application/json'})
   const url=URL.createObjectURL(file),link=document.createElement('a')
-  link.href=url;link.download='Agent-Hub-Desktop.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
+  link.href=url;link.download='NovaHub-Desktop.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
 }
 async function load(e){
   const file=e.target.files[0];e.target.value=''

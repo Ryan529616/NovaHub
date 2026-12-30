@@ -1,4 +1,4 @@
-"""Make the folder Agent Hub is installed from, and its installer.
+"""Make the folder NovaHub is installed from, and its installer.
 
     npm ci && npm run build        the pages (dist, guest-dist)
     python installer/pack.py       everything else, into out\\
@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT/"out"
-APP = OUT/"Agent Hub"
+APP = OUT/"NovaHub"
 HASHED = py_compile.PycInvalidationMode.UNCHECKED_HASH  # the installed files keep their own dates
 SDK = Path.home()/".nuget/packages/microsoft.web.webview2/1.0.3719.77"
 UNUSED = {"test", "tests", "idlelib", "tkinter", "turtledemo", "ensurepip", "venv", "pydoc_data", "site-packages", "__pycache__"}
@@ -180,7 +180,7 @@ def main():
         raise SystemExit("Inno Setup 6 is missing: https://jrsoftware.org/isinfo.php")
     subprocess.run([str(iscc), "/Qp", f"/DVersion={version}", f"/DSource={APP}", f"/DOut={OUT}",
                     str(ROOT/"installer/setup.iss")], check=True)
-    made = OUT/f"Agent-Hub-{version}-setup.exe"
+    made = OUT/f"NovaHub-{version}-setup.exe"
     if signer:
         ps("installer/sign.ps1", "-Thumbprint", signer, "-File", str(made))
     print("checksums", write_checksums(made))

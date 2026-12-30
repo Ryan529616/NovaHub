@@ -1622,7 +1622,7 @@ static class SocialNotificationsTest {
         Console.WriteLine("PASS Instagram count-only list states, independent push bodies and unchanged unread");
     }
     static void CheckUpdateFeed(){
-        string version="0.10.0",filename="Agent-Hub-"+version+"-setup.exe";
+        string version="0.10.0",filename="NovaHub-"+version+"-setup.exe";
         string root=HubRelease.Repo+"/releases/download/v"+version+"/";
         string digest=new string('a',64);
         var sums=Encoding.ASCII.GetBytes(digest+"  "+filename+"\n");
@@ -1635,6 +1635,7 @@ static class SocialNotificationsTest {
             try{read("0.2.0");}catch(InvalidDataException){return;}catch(InvalidOperationException){return;}
             Check(false);
         };
+        Check(HubRelease.Repo=="https://github.com/Ryan529616/NovaHub"&&HubRelease.Latest=="https://api.github.com/repos/Ryan529616/NovaHub/releases/latest");
         var newer=read("0.9.9");
         Check(newer.Number==version&&read(version)==null&&read("1.0.0")==null);
         newer.ValidateManifest(new MemoryStream(sums));
@@ -1642,6 +1643,9 @@ static class SocialNotificationsTest {
         bool denied=false;
         try{newer.ValidateManifest(new MemoryStream(wrong));}catch(InvalidDataException){denied=true;}
         Check(denied);
+        file.name="Agent-Hub-"+version+"-setup.exe";reject();file.name=filename;
+        string canonical=doc.html_url;
+        doc.html_url=canonical.Replace("/NovaHub/","/agent-hub/");reject();doc.html_url=canonical;
         doc.draft=true;reject();doc.draft=false;
         doc.prerelease=true;reject();doc.prerelease=false;
         doc.assets=new[]{file,file,manifest};reject();doc.assets=new[]{file,manifest};

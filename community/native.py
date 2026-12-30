@@ -1,4 +1,4 @@
-"""Private, operator-only client of the original Agent Hub owner API.
+"""Private, operator-only client of the NovaHub owner API.
 
 No free-form HTTP proxy. Every write is constructed and held here until the
 same browser session confirms the action once. No transcript is auto-posted.

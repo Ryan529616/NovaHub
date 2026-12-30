@@ -4,11 +4,11 @@
 
 Mina moves the meeting point on LINE. Leo offers to save you a café seat on Instagram. Find both messages in one window, save the invitation to a Space and remember who still needs a reply. Your AI conversations have their own list.
 
-**[Download NovaHub v0.7.0 for Windows x64](https://github.com/Ryan529616/agent-hub/releases/download/v0.7.0/Agent-Hub-0.7.0-setup.exe)** · [Release notes and checksum](https://github.com/Ryan529616/agent-hub/releases/tag/v0.7.0) · [36-second demo](https://github.com/Ryan529616/agent-hub/raw/refs/heads/main/docs/agent-hub.mp4) · [繁體中文](README.zh-TW.md)
+**[Download NovaHub v0.7.1 for Windows x64](https://github.com/Ryan529616/NovaHub/releases/download/v0.7.1/NovaHub-0.7.1-setup.exe)** · [Release notes and checksum](https://github.com/Ryan529616/NovaHub/releases/tag/v0.7.1) · [36-second demo](https://github.com/Ryan529616/NovaHub/raw/refs/heads/main/docs/novahub.mp4) · [繁體中文](README.zh-TW.md)
 
 **Try it without signing in.** Pick **Try demo** on first launch, open the Instagram invite and click the bookmark. Choose **Saturday ride** and **My turn**. Open **Nova Deck → Catch up** to select two messages and preview a prompt. The sample never contacts an AI provider.
 
-**Upgrading from Agent Hub?** Install over the existing copy. NovaHub keeps the same app ID, data folder, and update channel. The installer filename still starts with `Agent-Hub-` so older versions can find it. Open **Nova Deck** with **Ctrl+Alt+K** to search across conversations, review follow-ups and organize a Space.
+**Using v0.7.0 or earlier?** The repository and installer have new names. The old updater cannot fetch this release. Save your work, exit from the tray and run `NovaHub-0.7.1-setup.exe` once in the existing location. Keep the previous installation in place to retain sign-ins, settings and data. Starting with v0.7.1, the updater uses the new repository.
 
 The installer is unsigned. Social connections are optional and unofficial. Review the [account and data risks](#before-you-connect) before signing in.
 
@@ -17,7 +17,7 @@ The installer is unsigned. Social connections are optional and unofficial. Revie
   <img src="docs/inbox-tour.gif" alt="Open an invitation from Instagram, add it to Saturday ride and keep it in Follow up">
 </picture>
 
-*v0.7.0 · Fictional messages in Demo mode.* [Full screenshot](docs/social-inbox.png) · [Nova Deck](docs/desk.png) · [Catch up](docs/catch-up.png)
+*v0.7.1 · Fictional messages in Demo mode.* [Full screenshot](docs/social-inbox.png) · [Nova Deck](docs/desk.png) · [Catch up](docs/catch-up.png)
 
 <details>
 <summary>See the new first-run screen and what Demo mode does</summary>
@@ -51,10 +51,10 @@ In the live inbox, choose **Summarize**, **Draft a reply** or **Find plans**, th
 
 ## Get started on Windows
 
-1. Use **64-bit Windows 10 1809 or later**. Tested on Windows 11. Browser connections use Microsoft Edge WebView2. Compare the installer hash with [SHA256SUMS.txt](https://github.com/Ryan529616/agent-hub/releases/download/v0.7.0/SHA256SUMS.txt).
+1. Use **64-bit Windows 10 1809 or later**. Tested on Windows 11. Browser connections use Microsoft Edge WebView2. Compare the installer hash with [SHA256SUMS.txt](https://github.com/Ryan529616/NovaHub/releases/download/v0.7.1/SHA256SUMS.txt).
 
    ```powershell
-   Get-FileHash .\Agent-Hub-0.7.0-setup.exe -Algorithm SHA256
+   Get-FileHash .\NovaHub-0.7.1-setup.exe -Algorithm SHA256
    ```
 
 2. Choose **Open social inbox**, **Try demo** or **Set up AI chats**. Choosing the inbox sets your start screen. You still decide separately whether to grant notification access. Existing installations keep their previous start behavior.
@@ -73,11 +73,11 @@ Change language, appearance and sounds in **Settings → General**. Some advance
 </details>
 
 <details>
-<summary>Upgrading from 0.2.0 or enabling automatic updates</summary>
+<summary>Upgrading from an earlier version or enabling automatic updates</summary>
 
-The original 0.2.0 installer needs one manual upgrade. Save your work, exit Hub from the tray and install 0.7.0 in the same location.
+Versions through v0.7.0 need a one-time manual upgrade. Save your work, exit from the tray and install v0.7.1 in the same location.
 
-Since 0.3.0, right-click the Windows tray icon and open **軟體更新**. Select **立即檢查更新** for a one-time check or **閒置時自動更新** to opt in. When enabled, Hub checks GitHub on startup and every six hours. Installation waits for two minutes in the tray and an idle service. Jobs, uploads, drafts, sign-ins and other connected clients can delay it.
+In v0.7.1 or later, right-click the Windows tray icon and open **軟體更新**. Select **立即檢查更新** for a one-time check or **閒置時自動更新** to opt in. When enabled, NovaHub checks GitHub on startup and every six hours. Installation waits for two minutes in the tray and an idle service. Jobs, uploads, drafts, sign-ins and other connected clients can delay it.
 
 The updater checks the stable release, filenames, GitHub asset digests and checksum file. These checks rely on the same GitHub release and cannot independently establish publisher identity. A failed installation blocks automatic retries for that version.
 
@@ -167,10 +167,10 @@ The [Traditional Chinese guide](README.zh-TW.md) also covers tool permissions, c
 
 ## Verify the Windows build
 
-The v0.7.0 installer is **unsigned on Windows**. The [Actions workflow](.github/workflows/windows.yml) tests, builds and checks the package on Windows. A separate job creates GitHub artifact attestations on version tag pushes. To verify the workflow and tag before installing, use the GitHub CLI.
+The v0.7.1 installer is **unsigned on Windows**. The [Actions workflow](.github/workflows/windows.yml) tests, builds and checks the package on Windows. A separate job creates GitHub artifact attestations on version tag pushes. To verify the workflow and tag before installing, use the GitHub CLI.
 
 ```powershell
-gh attestation verify .\Agent-Hub-0.7.0-setup.exe -R Ryan529616/agent-hub --signer-workflow Ryan529616/agent-hub/.github/workflows/windows.yml --source-ref refs/tags/v0.7.0 --deny-self-hosted-runners
+gh attestation verify .\NovaHub-0.7.1-setup.exe -R Ryan529616/NovaHub --signer-workflow Ryan529616/NovaHub/.github/workflows/windows.yml --source-ref refs/tags/v0.7.1 --deny-self-hosted-runners
 ```
 
 This is a manual check. The built-in updater checks GitHub asset digests and the SHA-256 file. Publishers with a trusted code-signing certificate in the current user's Windows My store can run `python installer\pack.py --sign-thumbprint <40-hex-digit-thumbprint>` locally. Windows SDK SignTool signs the desktop app, embedded updater, background helpers, history reader and installer. Missing signatures or timestamps fail the signing build. The hash-pinned LINE reader and third-party files keep their original bytes.
@@ -193,6 +193,6 @@ For a release, match the version in `server.py`, `package.json` and the lockfile
 
 ## Feedback
 
-Which two apps do you switch between most? [Open an issue](https://github.com/Ryan529616/agent-hub/issues/new) with the workflow you want to finish in one place. For a bug, include your Windows and Hub versions, the platform and a fictional example. Keep real messages, contact photos, credentials, profile folders and databases private.
+Which two apps do you switch between most? [Open an issue](https://github.com/Ryan529616/NovaHub/issues/new) with the workflow you want to finish in one place. For a bug, include your Windows and NovaHub versions, the platform and a fictional example. Keep real messages, contact photos, credentials, profile folders and databases private.
 
 [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md). NovaHub is independent of the supported platforms and AI providers.

@@ -60,7 +60,7 @@ function download(){
   if(disabled.value||!output.value||mode.value!=='review'||review.value!==JSON.stringify(output.value,null,2))return changed()
   const a=document.createElement('a')
   const url=URL.createObjectURL(new Blob([review.value],{type:'application/json'}))
-  a.href=url;a.download='Agent-Hub-'+source.value+'-'+Date.now()+'.json'
+  a.href=url;a.download='NovaHub-'+source.value+'-'+Date.now()+'.json'
   document.body.append(a);a.click();a.remove()
   setTimeout(()=>URL.revokeObjectURL(url),30000)
   reset();status.value=tr('已要求下載，請查看下載位置。','Download requested. Check your downloads.')

@@ -2,7 +2,7 @@
 ; Conversations, sign-ins and settings are in %LOCALAPPDATA%\AgentHub, away from the program: an update never touches
 ; them, and removing the program asks first.
 ; Without a window: setup /VERYSILENT, and unins000.exe /VERYSILENT keeps them unless /DELETEDATA is given.
-; Tests give other values for these two, so that they never touch an Agent Hub that is installed. With /DOpen a silent
+; Tests give other values for these two, so that they never touch a NovaHub copy that is installed. With /DOpen a silent
 ; install also opens it, the way the last page does.
 #ifndef Id
   #define Id "{B7E1D3C4-2F0A-4C59-9D3E-6A6B1C8F4E17}"
@@ -17,10 +17,10 @@ AppName=NovaHub
 AppVersion={#Version}
 AppVerName=NovaHub {#Version}
 AppPublisher=Ryan529616
-AppPublisherURL=https://github.com/Ryan529616/agent-hub
-AppSupportURL=https://github.com/Ryan529616/agent-hub/issues
+AppPublisherURL=https://github.com/Ryan529616/NovaHub
+AppSupportURL=https://github.com/Ryan529616/NovaHub/issues
 VersionInfoVersion={#Version}
-DefaultDirName={autopf}\Agent Hub
+DefaultDirName={autopf}\NovaHub
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -30,7 +30,7 @@ DisableWelcomePage=yes
 DisableDirPage=auto
 DisableReadyPage=yes
 CloseApplications=no
-; Setup never has more rights than its user, so this guard protects nothing here. Agent Hub would inherit it when Setup
+; Setup never has more rights than its user, so this guard protects nothing here. NovaHub would inherit it when Setup
 ; opens it, and could then not follow the folder links that Codex is installed behind.
 RedirectionGuard=no
 WizardStyle=modern
@@ -38,7 +38,7 @@ SetupIconFile=..\HubDesktop\orbit.ico
 UninstallDisplayIcon={app}\HubDesktop\AgentHub.exe
 UninstallDisplayName=NovaHub
 OutputDir={#Out}
-OutputBaseFilename=Agent-Hub-{#Version}-setup
+OutputBaseFilename=NovaHub-{#Version}-setup
 Compression=lzma2/max
 SolidCompression=yes
 LanguageDetectionMethod=uilanguage
@@ -130,7 +130,7 @@ begin
   Result := Free(Dir + '\HubDesktop\AgentHub.exe') and Free(Dir + '\runtime\python.exe');
 end;
 
-{ Asks the Agent Hub in this folder to end, and waits until it has. }
+{ Asks NovaHub in this folder to end, and waits until it has. }
 function Quit(const Dir: String; Silent: Boolean): Boolean;
 var Code, I: Integer;
 begin
