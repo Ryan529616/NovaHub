@@ -19,6 +19,8 @@ sealed class InboxRow {
     public string title {get;set;}
     public string preview {get;set;}
     public string withoutEmoji {get;set;}
+    // The last message without its "You:", when the list says the owner wrote it.
+    public string sent {get;set;}
     public bool unread {get;set;}
     // Still drawn as unread although the line shows a status, such as typing, instead of a message.
     public bool marked {get;set;}

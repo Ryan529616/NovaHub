@@ -18,6 +18,10 @@ sealed class LineTiming {
         internal int version;
         internal int batch;
         internal bool both;
+        // Look for the owner's side of a chat instead of a received batch.
+        internal bool own;
+        // Received messages already confirmed in that chat.
+        internal HashSet<string> known;
         internal int Pages {get{return 1+(Math.Max(1,Math.Min(batch,300))-1)/50;}}
         internal bool Same(Query other){
             return other!=null&&key==other.key&&thread==other.thread&&title==other.title&&preview==other.preview&&
@@ -27,7 +31,7 @@ sealed class LineTiming {
     internal sealed class Result {
         internal string state,reference;
         internal long at;
-        internal RelayTime.Message[] incoming;
+        internal RelayTime.Message[] incoming,sent;
         internal bool partial;
         internal Result(string status){state=status;}
     }
@@ -220,9 +224,10 @@ static class RelayTime {
         if(!Valid(reference)||p.Ref!=reference||p.Name!=q.title||p.VerifiedAlias||p.Interrupted||
            p.Rows==null||p.Rows.Length>50*q.Pages||p.Examined>50*q.Pages||p.Rows.Length>p.Examined||
            p.Rows.Any(x=>x==null||x.At<=0||x.Who!="other"&&x.Who!="me"))return new LineTiming.Result("identity");
-        if(recent||q.batch>0){
+        if(recent||q.batch>0||q.own){
             if(p.Unreadable<0||p.NonText<0||p.Examined<0||p.Rows.Any(x=>String.IsNullOrWhiteSpace(x.Text)||
                     x.At>DateTimeOffset.UtcNow.AddMinutes(2).ToUnixTimeMilliseconds()))return new LineTiming.Result("identity");
+            if(q.own)return LineSync.Confirm(q,p.Rows);
             if(q.batch>0)return LineSync.Select(q,p.Rows);
             // A shared display name alone cannot establish that the linked account
             // and this desktop notification belong to the same conversation.

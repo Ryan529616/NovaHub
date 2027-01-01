@@ -109,7 +109,7 @@ const groups=computed(()=>searching.value?hits.value:socialGroups(ignoredView.va
 const reader=ref(null),target=ref(''),scope=ref(''),days=ref(0),hitLimit=ref(50)
 const scopeName=computed(()=>scope.value&&rows.value.find(i=>inboxId(i)===scope.value)?.title)
 const searching=computed(()=>!!query.value.trim())
-const captionHits=computed(()=>new Map(listRows.value.filter(r=>r.item.listCaption).map(r=>[r.item.key,r.item.listCaption])))
+const captionHits=computed(()=>new Map(listRows.value.filter(r=>r.item.listCaption&&!r.item.listCaption.mine).map(r=>[r.item.key,r.item.listCaption])))
 const direction=ref('')
 const searchable=computed(()=>socialTimeline(combineHistory(rows.value),now.value))
 const hits=computed(()=>searching.value?searchMessages(ignoredView.value?socialTimeline(ignored.value,now.value):searchable.value,{
@@ -306,8 +306,8 @@ const readLabel=computed(()=>selected.value?tr('將 '+apps[selected.value].name+
 const localizedStamp=value=>english.value?value.replace('昨天','Yesterday').replace('今天','Today').replace('時間不詳','Unknown').replace('匯入','Imported').replace('約 ','~'):value
 const stamp=ts=>new Date(ts).toLocaleString(english.value?'en-GB':'zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const localHeading=row=>english.value?(row.day?new Date(row.day).toLocaleDateString('en-GB',{weekday:'short',month:'short',day:'numeric'}):'No date'):row.heading
-const summary=item=>item.listCaption?.text||item.lineBody||item.messengerBody||item.igBody||brief(item,english.value)||tr('未提供內文','No preview')
-const hintFor=item=>item.listCaption?tr('LINE 最新列表預覽，未確認發話者','LINE list preview, sender unconfirmed'):english.value?(item.estimated?'Approximate · ':'')+(item.sourceAt||item.at?stamp(item.sourceAt||item.at):'Unknown'):socialTimeHint(item)
+const summary=item=>item.listCaption?(item.listCaption.mine?tr('我：','Me: '):'')+item.listCaption.text:item.lineBody||item.messengerBody||item.igBody||brief(item,english.value)||tr('未提供內文','No preview')
+const hintFor=item=>item.listCaption?.mine?tr('LINE 列表上最後一則是你送出的','The last message in the LINE list is yours'):item.listCaption?tr('LINE 最新列表預覽，未確認發話者','LINE list preview, sender unconfirmed'):english.value?(item.estimated?'Approximate · ':'')+(item.sourceAt||item.at?stamp(item.sourceAt||item.at):'Unknown'):socialTimeHint(item)
 
 watch(()=>!proposed.value?null:assistItems.value.map(i=>[i.key,i.title,summary(i)]), (items,before)=>{
   if(proposed.value&&before&&JSON.stringify(items)!==JSON.stringify(before)){proposed.value='';destination.value=''}
@@ -399,6 +399,10 @@ function jumpToQuote(item){
   target.value=key;reveal(key)
 }
 const timeline=computed(()=>readingOrder(visibleUpdates(richRows.value,expanded.value)))
+// Your own message from the original app lands at the end too. Follow it only when already there.
+watch(()=>[thread.value,richRows.value[0]?.item.mine?richRows.value[0].item.key:''],([id,key],[before])=>{
+  if(id&&id===before&&key&&reader.value&&!away.value&&!jumpPending.value&&!activeHit.value)nextTick(latest)
+})
 function toggleUpdates(id){
   if(expanded.value.has(id))expanded.value.delete(id)
   else expanded.value.add(id)
@@ -950,7 +954,7 @@ onUnmounted(()=>{
               <label><input type="checkbox" v-model="asGroup">{{tr('群組，不列入最近來訊','Group, hide from recent senders')}}</label>
             </form>
           <div class="social-list" ref="reader" :key="thread" tabindex="0" :aria-label="tr('已保留的來訊','Saved messages')" @scroll.passive="scrollState">
-            <div v-if="listCaption" class="current-line" :class="{located:activeHit?.caption&&activeHit.id===thread}"><small>{{tr('LINE 最新列表預覽 · 發話者未確認','Latest LINE preview · Sender unconfirmed')}}</small><InboxMatch :text="listCaption.text" :query="query"/></div>
+            <div v-if="listCaption&&!listCaption.mine" class="current-line" :class="{located:activeHit?.caption&&activeHit.id===thread}"><small>{{tr('LINE 最新列表預覽 · 發話者未確認','Latest LINE preview · Sender unconfirmed')}}</small><InboxMatch :text="listCaption.text" :query="query"/></div>
             <div v-if="lineKey" class="line-peek">
               <div class="peek-head">
                 <strong>{{autoLine?.enabled?tr('LINE 私訊 · 自動同步','LINE · Auto sync'):tr('LINE 近期來訊','Recent LINE messages')}}</strong>
@@ -960,7 +964,7 @@ onUnmounted(()=>{
                   <button class="two-sided" :title="tr('最近一頁雙向文字，離開即清除','One page of both sides, cleared on exit')" @click="recentLine($event,true)">{{tr('雙向對話','Both sides')}}</button>
                 </template>
               </div>
-              <small v-if="!peek&&autoLine?.enabled">{{english?'Automatic previews without read receipts.':linePreviewNote(threadHead)||'新來訊會自動列在下方，不送已讀。'}}</small>
+              <small v-if="!peek&&autoLine?.enabled">{{english?'Automatic previews without read receipts.':linePreviewNote(threadHead)||'新來訊和你在 LINE 的回覆會自動列在下方，不送已讀。'}}</small>
               <small v-else-if="!peek">{{tr('只查看最近一頁的 5 則來訊，離開即清除，不送已讀。','Check up to five recent messages without a read receipt. Cleared on leaving.')}}</small>
               <small v-else-if="peek.pending" role="status">{{tr('正在核對聯絡人與近期來訊…','Checking the contact and recent previews…')}}</small>
               <small v-else-if="peek.error" role="alert">{{peek.error}}</small>

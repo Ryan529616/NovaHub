@@ -28,7 +28,7 @@ export function indexMessages(rows){
     threads.get(id).push(m)
     receipts.set(tokenOf(m),m)
   }
-  return {sorted,threads,receipts,latest:[...threads.values()].map(g=>g[0])}
+  return {sorted,threads,receipts,latest:[...threads.values()].map(g=>g.find(m=>!m.mine)||g[0])}
 }
 export function pendingHint(card,threads,now){
   if(!['waiting','reply','plan'].includes(card.state))return ''

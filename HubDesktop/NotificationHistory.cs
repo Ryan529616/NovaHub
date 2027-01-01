@@ -7,8 +7,8 @@ using System.Text;
 using System.Web.Script.Serialization;
 
 // A separate, atomic DPAPI envelope per source. Only retained notifications
-// and their local reply drafts, never UIA handles or a whole LINE page.
-sealed class NotificationHistory {
+// with the owner's messages around them and local reply drafts, never UIA handles.
+sealed partial class NotificationHistory {
     internal const int Limit=512; // Per platform, including list snapshots.
     const int MaxJson=16777216, MaxBytes=33554432;
     internal long Removed(string source){return data.ContainsKey(source)?data[source].removed:0;}
@@ -52,6 +52,8 @@ sealed class NotificationHistory {
         public Dictionary<string,string> igDisplayNames=new Dictionary<string,string>();
         public List<string> igGroups=new List<string>();
         public List<string> windows=new List<string>();
+        // By conversation. See SentMessages.cs.
+        public Dictionary<string,List<SentLine>> sent=new Dictionary<string,List<SentLine>>();
         public long last,removed;
         public long lineSince;
         public bool pauseSync;
@@ -64,6 +66,7 @@ sealed class NotificationHistory {
             next.igNames=new Dictionary<string,string>(igNames);
             next.igDisplayNames=new Dictionary<string,string>(igDisplayNames);
             next.igGroups=new List<string>(igGroups);
+            next.sent=new Dictionary<string,List<SentLine>>(sent);
             return next;
         }
     }
@@ -105,6 +108,7 @@ sealed class NotificationHistory {
                saved.entries.Count>Limit||saved.entries.Any(x=>x==null||!HistoryLine.Valid(x.trail)||!SocialNotifications.ValidReply(x.reply)||String.IsNullOrEmpty(x.key)||
                !(x.key.StartsWith(source+"-")||x.key.StartsWith("inbox-"))||x.title==null||x.preview==null)||
                saved.entries.Select(x=>x.key).Distinct().Count()!=saved.entries.Count)throw new InvalidDataException();
+            saved.sent=Checked(saved.sent);
             data[source]=saved;
             seen.UnionWith(saved.windows.Where(k=>k!=null&&k.StartsWith(source+"-")));
             foreach(var x in saved.entries){
@@ -168,6 +172,11 @@ sealed class NotificationHistory {
     internal void MoveInstagramListKey(string from,string to,string viewer){
         var d=data["instagram"];
         if(viewer!=null)MoveChoice(d.inbox,from+"\n"+viewer,to+"\n"+viewer);
+        List<SentLine> own;
+        if(d.sent.TryGetValue(from,out own)){
+            d.sent.Remove(from);
+            foreach(var line in own)KeepSent("instagram",to,line);
+        }
         string rule;
         if(d.choices.TryGetValue(from,out rule)){
             if(rule=="ignore"||!d.choices.ContainsKey(to))d.choices[to]=rule;
@@ -316,6 +325,7 @@ sealed class NotificationHistory {
             foreach(string k in state.igNames.Keys.Where(k=>!liveScopes.Contains(k)).ToList())state.igNames.Remove(k);
             foreach(string k in state.igDisplayNames.Keys.Where(k=>!liveScopes.Contains(k)).ToList())state.igDisplayNames.Remove(k);
             state.igGroups.RemoveAll(k=>!liveScopes.Contains(k));
+            state.sent=Accompanying(state.sent,rows.Where(x=>x.source==source));
             state.windows=seen.Where(k=>k.StartsWith(source+"-")).ToList();
             var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer{MaxJsonLength=MaxJson}.Serialize(state));
             try{

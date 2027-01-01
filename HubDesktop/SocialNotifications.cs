@@ -163,6 +163,8 @@ sealed class LineCaption {
     public string text;
     public long at;
     public bool dayOnly;
+    // Confirmed as the owner's own message by the chat itself.
+    public bool mine;
 }
 sealed class SocialItem {
     public string key,source,title,preview,avatar;
@@ -180,6 +182,8 @@ sealed class SocialItem {
     internal string reply,fbOwner;
     internal List<HistoryLine> trail;
     public List<HistoryLine> exchanges {get{return replySlot==null?null:trail;}}
+    // The owner's messages from the original app, on one row per chat. Filled for each packet.
+    public List<SentLine> sent;
     public bool fbConfirmed,sendHeld;
     internal bool igRoute;
     internal string igRecipient;
@@ -439,6 +443,7 @@ sealed partial class SocialNotifications {
             active=rows.Count(x=>x.ignored==null),
             historyLoaded=history.Loaded,historyError=history.Error,unique=rows.Select(i=>i.key).Distinct().Count(),
             lineTiming=lineTiming.Diagnostics(),lineSync=SyncStatus(),lineCaptions=rows.Count(i=>i.lineCaption!=null),
+            sent=Sources.ToDictionary(s=>s,s=>history.SentCount(s)),sentReads=sentReads,
             messengerTiming=messengerTiming.Diagnostics(rows),messengerSync=MessengerStatus(),
             linePhotosSaved=lineArchive.Count,linePhotosRestored=lineArchive.Restored,linePhotosLinked,linePhotosError=lineArchive.Error,
             linePhotosMissing=rows.Count(i=>i.source=="line"&&i.ignored==null&&i.avatar==null),lineRefresh=lineRefresh.Diagnostics(),
@@ -455,7 +460,7 @@ sealed partial class SocialNotifications {
         SocialLinks.Forget(name);
         if(name=="messenger"){verifiedFacebook.Clear();fbViewer=null;}
         if(name=="instagram"){confirmedInstagram.Clear();instagram.Clear();igPrevious.Clear();igWatching=igEligible=igListRows=igIdentifiedRows=0;igAccount="unknown";}
-        if(name=="line"){LinePhotos.Clear();lineRefresh.Reset();lineTiming.Reset();lineSync.Reset();UpdateLineCaptions(null,0);}
+        if(name=="line"){LinePhotos.Clear();lineRefresh.Reset();lineTiming.Reset();lineSync.Reset();looks.Clear();UpdateLineCaptions(null,0);}
         if(name=="messenger"){messengerTiming.Clear();watchingMessenger=false;lastMessengerSequence=0;}
     }
     internal SocialNotifications(string folder,bool startOff=false){
@@ -596,6 +601,7 @@ sealed partial class SocialNotifications {
         rendered=null;
         PrepareConversations();
         PrepareReplies(agreed);
+        PrepareSent();
         var key=arrivedNow&&rows.Any(i=>i.key==arrivalKey&&!i.muted)?arrivalKey:null;
         if(key==null)pop=false;
         return new {type="hub-social-v1",agreed=agreed,signing=signing,login=Sources.ToDictionary(s=>s,s=>AppHome.SignedIn(s)),revision=++revision,state=State,items=compact?CompactPhotos(rows,photos):rows.ToArray(),photos=photos,off=disabled.ToArray(),pop=pop,arrival=key,opens=true,sources=states,
@@ -758,7 +764,7 @@ sealed partial class SocialNotifications {
         if(changed>0)lineArchive.Sync(rows);
         return changed;
     }
-    static long MessageTime(SocialItem x){return x.sourceAt>0||x.imported?x.sourceAt:x.at;}
+    internal static long MessageTime(SocialItem x){return x.sourceAt>0||x.imported?x.sourceAt:x.at;}
     static DateTime LocalDay(long at){return DateTimeOffset.FromUnixTimeMilliseconds(at).LocalDateTime.Date;}
     bool UpdateLineCaptions(List<InboxRow> list,long now){
         var next=new Dictionary<SocialItem,LineCaption>();
@@ -784,7 +790,9 @@ sealed partial class SocialNotifications {
                 if(clock.dayOnly&&r.LiveChange&&r.FirstSeenAt>=last&&LocalDay(r.FirstSeenAt)==LocalDay(clock.sourceAt)){
                     clock.sourceAt=r.FirstSeenAt;
                 }
-                next[prior]=new LineCaption{text=preview,at=clock.sourceAt,dayOnly=clock.dayOnly};
+                var caption=new LineCaption{text=preview,at=clock.sourceAt,dayOnly=clock.dayOnly};
+                caption.mine=OwnCaption(prior.threadKey,caption);
+                next[prior]=caption;
             }
         }
         bool changed=false;
@@ -792,7 +800,7 @@ sealed partial class SocialNotifications {
             LineCaption value;
             next.TryGetValue(row,out value);
             var old=row.lineCaption;
-            if(old==value||old!=null&&value!=null&&old.text==value.text&&old.at==value.at&&old.dayOnly==value.dayOnly)continue;
+            if(old==value||old!=null&&value!=null&&old.text==value.text&&old.at==value.at&&old.dayOnly==value.dayOnly&&old.mine==value.mine)continue;
             row.lineCaption=value;changed=true;
         }
         return changed;
@@ -1146,6 +1154,7 @@ sealed partial class SocialNotifications {
                 }
             }
             if(source=="messenger"&&BindFacebook())dirty=changed=true;
+            if(SentFromList(source,page,viewer,now))dirty=changed=true;
             if(ReadOnPlatform(source,page,now))dirty=changed=true;
             Trim();
             if(source=="line")changed|=UpdateLineCaptions(page.rows,now);

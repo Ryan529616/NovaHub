@@ -65,10 +65,12 @@
     if(!head||!id(head.timestamp_ms))return
     const at=Number(head.timestamp_ms)
     if(!Number.isSafeInteger(at)||at>now+5000||at<selection.since)return
-    const entries=[],ids=new Set()
+    // What the viewer wrote stays apart. It is never a delivery.
+    const entries=[],sent=[],ids=new Set()
     for(const edge of links){
       const m=get(source.get(edge)?.node)
-      if(!m||m.__typename!=='SlideMessage'||m.sender_fbid!==peer.interop_messaging_user_fbid||
+      const mine=m?.sender_fbid===self.interop_messaging_user_fbid
+      if(!m||m.__typename!=='SlideMessage'||!mine&&m.sender_fbid!==peer.interop_messaging_user_fbid||
           m.content_type!=='TEXT'||m.expiration_timestamp_ms||m.view_expiration_timestamp_ms||
           m.is_unsent||m.is_deleted||m.is_ephemeral||!id(m.timestamp_ms)||
           typeof m.id!=='string'||!/^[\x21-\x7e]{4,256}$/.test(m.id))continue
@@ -79,13 +81,16 @@
           c.text_body!==m.text_body||!m.text_body.trim()||m.text_body.length>4096)continue
       if(ids.has(m.id))continue
       ids.add(m.id)
-      entries.push({uid:m.id,at:time,text:m.text_body,latest:m.id===head.id})
+      if(mine)sent.push({uid:m.id,at:time,text:m.text_body})
+      else entries.push({uid:m.id,at:time,text:m.text_body,latest:m.id===head.id})
     }
-    entries.sort((a,b)=>b.at-a.at)
-    if(entries.length>64)entries.length=64
+    for(const list of [entries,sent]){
+      list.sort((a,b)=>b.at-a.at)
+      if(list.length>64)list.length=64
+    }
     if(seen.has(selection.key))return
     seen.add(selection.key)
-    results.push({key:selection.key,fbid:selection.fbid,at,muted:thread.is_muted===true,entries})
+    results.push({key:selection.key,fbid:selection.fbid,at,muted:thread.is_muted===true,entries,sent})
   }
   for(const row of document.querySelectorAll('[role=navigation] [role=button][tabindex]')){
     try{read(row)}catch{/* A stale row must not disable notifications. */}

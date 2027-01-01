@@ -157,7 +157,7 @@ const matching=computed(()=>{
  for(const m of pool){
   const title=m.title||platform(m.source),desc=bodyOf(m)
   if(term&&!(prefix==='@'?match(title,arg):prefix==='#'?match(desc,arg):match(title)||match(desc)))continue
-  hits.push({title,desc,m})
+  hits.push({title,desc:(m.mine?tr('我：','Me: '):'')+desc,m})
   if(hits.length>=limit.value)break
  }
  return hits

@@ -41,7 +41,24 @@ sealed class LineSync {
             candidates.IndexOf(latest):candidates.FindIndex(m=>m.At>q.captured&&SocialNotifications.Plain(m.Text,150)==q.preview);
         if(end<0)return new LineTiming.Result("no-match");
         int count=Math.Min(end+1,Math.Min(q.batch,300));
-        return new LineTiming.Result("ok"){incoming=candidates.GetRange(end+1-count,count).ToArray(),partial=count<q.batch};
+        return new LineTiming.Result("ok"){incoming=candidates.GetRange(end+1-count,count).ToArray(),partial=count<q.batch,sent=Own(q,page)};
+    }
+    // The same chat holds a received message Hub already confirmed, or the newest one the list shows.
+    // The list alone is not enough. A sticker, photo or call at the end has no text on the page.
+    internal static LineTiming.Result Confirm(LineTiming.Query q,RelayTime.Message[] page){
+        for(int i=1;i<page.Length;i++)if(page[i].At<page[i-1].At)return new LineTiming.Result("identity");
+        bool same=page.Any(m=>m.At>=q.low&&m.At<=q.high&&SocialNotifications.Plain(m.Text,150)==q.preview)||
+            q.known!=null&&page.Where(m=>m.Who=="other").GroupBy(m=>new{m.At,m.Text}).Any(g=>
+                q.known.Contains(NotificationHistory.Key(new InboxRow{id=q.thread+"\n"+g.Key.At+"\n0\n"+g.Key.Text})));
+        return same?new LineTiming.Result("ok"){sent=Own(q,page)}:new LineTiming.Result("no-match");
+    }
+    static RelayTime.Message[] Own(LineTiming.Query q,RelayTime.Message[] page){
+        var own=page.Where(m=>m.Who=="me").ToArray();
+        foreach(var g in own.GroupBy(m=>new{m.At,m.Text})){
+            int same=0;
+            foreach(var m in g)m.identity=NotificationHistory.Key(new InboxRow{id=q.thread+"\nme\n"+m.At+"\n"+same+++"\n"+m.Text});
+        }
+        return own;
     }
 }
 
@@ -93,6 +110,7 @@ sealed partial class SocialNotifications {
         if(task!=null){
             s.active=null;
             if(q==null)return false;
+            if(q.own)return FinishSent(q,task,page,now);
             var item=rows.Find(x=>x.key==q.key&&x.lineSync=="pending");
             if(item==null)return false;
             if(item.ignored!=null||!item.direct)return RetryLine(item,"identity",now);
@@ -109,6 +127,7 @@ sealed partial class SocialNotifications {
             if(result.state!="ok"||result.incoming==null||result.incoming.Length==0)
                 return RetryLine(item,result.state,now);
             MergeLine(item,result);
+            SentFromLine(item.threadKey,result.sent);
             return SaveLineSync();
         }
         if(page==null||page.state!="ready"||page.rows==null||!InboxRecovery.Reached(now,s.cooldown,60000))return false;
@@ -131,7 +150,7 @@ sealed partial class SocialNotifications {
             s.active=q;s.state="finding";s.pending=s.fetch(q,null);
             return true;
         }
-        return false;
+        return LookForSent(page,now);
     }
     void MergeLine(SocialItem anchor,LineTiming.Result result){
         var known=new HashSet<string>(rows.Where(x=>x.lineId!=null).Select(x=>x.lineId));

@@ -19,6 +19,7 @@ sealed class InstagramDelivery {
     public long at {get;set;}
     public bool muted {get;set;}
     public List<InstagramEdge> entries {get;set;}
+    public List<InstagramEdge> sent {get;set;}
 }
 
 sealed partial class SocialNotifications {
@@ -87,7 +88,8 @@ sealed partial class SocialNotifications {
         if(String.IsNullOrEmpty(raw)||raw.Length>2097152)return;
         var deliveries=new JavaScriptSerializer{MaxJsonLength=2097152}.Deserialize<List<InstagramDelivery>>(raw);
         if(deliveries==null||deliveries.Count>page.IgEligible)return;
-        var groups=deliveries.Where(d=>d!=null&&d.key!=null&&d.fbid!=null&&d.entries!=null&&d.entries.Count<=64)
+        var groups=deliveries.Where(d=>d!=null&&d.key!=null&&d.fbid!=null&&d.entries!=null&&d.entries.Count<=64&&
+                (d.sent==null||d.sent.Count<=64))
             .ToLookup(d=>d.key);
         foreach(var r in page.rows){
             if(!InstagramThread(r.alt)||!InstagramThread(r.id))continue;
@@ -182,6 +184,7 @@ sealed partial class SocialNotifications {
                 if(head)covered.Add(r);
                 dirty=true;
             }
+            dirty|=SentFromInstagram(d,thread,page.ViewerKey,now);
         }
         return dirty;
     }

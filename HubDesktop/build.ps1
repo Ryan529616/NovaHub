@@ -41,7 +41,7 @@ $worker=Join-Path ([IO.Path]::GetTempPath()) ('HubUpdate-'+[guid]::NewGuid().ToS
 try{
     & $tlb "$env:WINDIR\System32\UIAutomationCore.dll" /nologo /silent /namespace:UIA "/out:$interop"
     if($LASTEXITCODE){throw 'UI Automation import failed'}
-    $parts='Home','SignIn','PersonalWeb','PersonalWorkspace','Indicators','LineAvatarSweep','SocialNotifications','InboxSources','LineInbox','LineTiming','LineSync','MessengerTiming','MessengerStream','InstagramSync','NotificationPhotos','NotificationHistory','NotificationRules','InstagramTargets','SocialLinks'|ForEach-Object{"$PSScriptRoot\$_.cs"}
+    $parts='Home','SignIn','PersonalWeb','PersonalWorkspace','Indicators','LineAvatarSweep','SocialNotifications','InboxSources','LineInbox','LineTiming','LineSync','SentMessages','MessengerTiming','MessengerStream','InstagramSync','NotificationPhotos','NotificationHistory','NotificationRules','InstagramTargets','SocialLinks'|ForEach-Object{"$PSScriptRoot\$_.cs"}
     $refs='System.Security','System.Web.Extensions','System.Windows.Forms','System.Drawing'|ForEach-Object{"/r:$_.dll"}
     $embed="/resource:$PSScriptRoot\inbox-list.js,hub-inbox.js","/resource:$PSScriptRoot\instagram-sync.js,hub-instagram.js","/resource:$PSScriptRoot\visible-chat.js,hub-visible.js"
     $common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/nowarn:1701')+$refs+@("/r:$core","/link:$interop")+$winrt+$embed

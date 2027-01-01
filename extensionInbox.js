@@ -1,5 +1,9 @@
 import {inboxId,inboxText,instagramCount,socialTimeline} from './socialDisplay.js'
 
+// The owner's side of a chat: replies sent from Hub with their state, and what was written in the
+// original app. A time read from a label such as "2 hours ago" is marked as approximate.
+const exchanged=item=>[...item.exchanges||[],...(item.sent||[]).map(m=>({id:m.id,text:m.text,at:m.at,estimated:m.slack>1,mine:true}))]
+
 // Keep the native part of the timeline inside the owner document. Only opaque,
 // explicitly selected receipt keys are saved by the desktop service.
 export const brands={discord:'Discord',telegram:'Telegram',line:'LINE',instagram:'Instagram',messenger:'Messenger',threads:'Threads'}
@@ -24,7 +28,7 @@ export function localThreads(packet,now=Date.now()){
     const verified=fresh(i.source)&&(i.source==='instagram'&&!!i.igConfirmed||i.source==='messenger'&&!!i.fbConfirmed)
     if(verified)group.verified=true
     group.messages.push({id:i.key,at:row.time||row.day,dayOnly:!!row.day&&!row.time,estimated:!!i.estimated,
-      text:inboxText(i),mine:!!i.mine,replyTo:i.replyTo,verified,hasReply:!!i.hasReply,held:!!i.exchanges?.some(m=>['submitted','unknown'].includes(m.delivery)),exchanges:i.exchanges||[]})
+      text:inboxText(i),mine:!!i.mine,replyTo:i.replyTo,verified,hasReply:!!i.hasReply,held:!!i.exchanges?.some(m=>['submitted','unknown'].includes(m.delivery)),exchanges:exchanged(i)})
   }
   return [...groups.values()]
 }
@@ -97,13 +101,13 @@ export function linkRequest(target){
 export function combineHistory(items){
   const extra=[],known=new Set()
   for(const item of items){
-    for(const m of item.exchanges||[]){
+    for(const m of exchanged(item)){
       const key='local/'+inboxId(item)+'/'+m.id
       if(known.has(key))continue
       known.add(key)
       extra.push({key,exchangeId:m.id,replyTo:m.replyTo,anchorKey:item.key,source:item.source,conversation:item.conversation,title:item.title,avatar:item.avatar,
         remindAt:item.remindAt,
-        at:m.at,sourceAt:m.at,preview:m.text,mine:m.mine,localEvent:true,quote:m.quote,image:m.image,delivery:m.delivery})
+        at:m.at,sourceAt:m.at,estimated:!!m.estimated,preview:m.text,mine:m.mine,localEvent:true,quote:m.quote,image:m.image,delivery:m.delivery})
     }
   }
   return [...items,...extra]

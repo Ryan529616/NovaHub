@@ -2047,6 +2047,160 @@ static class SocialNotificationsTest {
         Directory.Delete(folder,true);
         Console.WriteLine("PASS a conversation read on its platform is read here, never from a lagging list, a status line, a gap or another account");
     }
+    static void CheckSentMessages(string folder){
+        var json=new JavaScriptSerializer();
+        long t=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Func<SocialNotifications,List<SentLine>> shown=f=>Notices(f).Where(x=>x.sent!=null).SelectMany(x=>x.sent).OrderBy(x=>x.at).ToList();
+        Func<SocialNotifications,string> words=f=>String.Join("|",shown(f).Select(x=>x.text));
+        // Lists: only the last message, only with the platform's own "You:", only next to a saved chat.
+        string me=NotificationHistory.Viewer("messenger","12345678");
+        string file=Path.Combine(folder,"list");
+        var feed=new SocialNotifications(file);var changes=new InboxChanges();
+        int packets=0;
+        Action<InboxRow[]> poll=r=>{for(int i=0;i<2;i++)feed.Accept("messenger",List(me,r),changes,pop=>{Check(!pop);packets++;});};
+        Func<string,string,string,InboxRow> mine=(id,text,age)=>{
+            var r=Unread(id,"你："+text,0);r.unread=r.incoming=false;r.sent=text;r.timestamp=age;r.resolution=60;return r;};
+        poll(new[]{Unread("1","hello"),mine("2","nobody saved","ago:60")});
+        Check(feed.Count==1&&shown(feed).Count==0);
+        feed.Command("read");
+        poll(new[]{mine("1","on my way","ago:0")});
+        var line=shown(feed).Single();
+        Check(line.text=="on my way"&&line.slack==60&&Math.Abs(line.at-t)<60000&&feed.Count==1&&feed.Unread==0&&feed.NewAlerts("messenger").Length==0);
+        // The label ages and gets coarser. It is still one message.
+        foreach(string age in new[]{"ago:60","ago:120"})poll(new[]{mine("1","on my way",age)});
+        var old=mine("1","on my way","ago:3600");old.resolution=3600;poll(new[]{old});
+        Check(shown(feed).Single().id==line.id&&shown(feed).Single().at==line.at);
+        poll(new[]{mine("1","two minutes","ago:0")});
+        Check(words(feed)=="on my way|two minutes");
+        feed=new SocialNotifications(file);
+        Check(words(feed)=="on my way|two minutes"&&feed.Count==1);
+        var bytes=File.ReadAllBytes(new NotificationHistory(file).FileFor("messenger"));
+        Check(!Encoding.UTF8.GetString(bytes).Contains("on my way")&&!json.Serialize(feed.Diagnostics()).Contains("on my way"));
+        // A reply sent from Hub has its own line. Its echo in the list is not a second message.
+        feed=new SocialNotifications(file);changes=new InboxChanges();
+        poll(new[]{mine("1","two minutes","ago:60")});
+        var chat=((List<SocialItem>)typeof(SocialNotifications).GetField("rows",System.Reflection.BindingFlags.Instance|
+            System.Reflection.BindingFlags.NonPublic).GetValue(feed)).Single();
+        chat.trail=new List<HistoryLine>{new HistoryLine{id="hub",text="see you",at=t,mine=true,delivery="submitted"}};
+        poll(new[]{mine("1","see you","ago:0")});
+        Check(words(feed)=="on my way|two minutes"&&chat.exchanges.Count==1);
+        chat.trail[0].delivery="unsent";
+        Check(words(feed)=="on my way|two minutes|see you");
+        chat.trail=null;
+        // Cleaning up, or switching the source off, takes the owner's side along.
+        int rev=(int)json.Deserialize<Dictionary<string,object>>(json.Serialize(feed.Packet(false)))["revision"];
+        Check(feed.Clean("read","messenger",rev)=="ok"&&feed.Count==0);
+        var emptied=new NotificationHistory(file);emptied.Load("messenger",new List<SocialItem>(),new HashSet<string>());
+        Check(!emptied.Error&&emptied.SentCount("messenger")==0);
+
+        // Instagram: individual messages with exact times replace what the list showed roughly.
+        string viewer="1234567",account=NotificationHistory.InstagramAccount(viewer),ig=Path.Combine(folder,"ig");
+        feed=new SocialNotifications(ig);changes=new InboxChanges();
+        var push=SocialNotifications.Item("instagram",700,DateTimeOffset.UtcNow.AddMinutes(-10),new[]{"Instagram","question"});
+        push.igRoute=true;push.igRecipient=account;push.threadKey=NotificationHistory.Key(new InboxRow{id="/direct/t/998877"});
+        var first=new SocialNotifications.Snapshot();first.items.Add(push);feed.Apply(first);feed.Command("read");
+        Func<string,InstagramEdge[],InboxPage> direct=(text,own)=>{
+            var r=new InboxRow{title="Personal",id="/direct/t/776655",alt="/direct/t/998877",preview="你："+text,sent=text,timestamp="ago:60",resolution=60};
+            var page=new InboxPage{ViewerKey=account,state="ready",rows=new List<InboxRow>{r}};
+            Check(feed.InstagramQuery(page,viewer,t)!=null);
+            if(own!=null){
+                SocialNotifications.BindInstagram(page,json.Serialize(new[]{new InstagramDelivery{key="998877",fbid="776655",at=own[0].at,
+                    entries=new List<InstagramEdge>(),sent=own.ToList()}}));
+                Check(page.rows[0].IgDelivery!=null);
+            }
+            return page;
+        };
+        Action<string,InstagramEdge[]> see=(text,own)=>{for(int i=0;i<2;i++)feed.Accept("instagram",direct(text,own),changes,pop=>Check(!pop));};
+        see("ok",null);
+        Check(shown(feed).Single().slack==60);
+        var edges=new[]{new InstagramEdge{uid="mine-3",at=t-50000,text="ok"},new InstagramEdge{uid="mine-2",at=t-52000,text="ok"},
+            new InstagramEdge{uid="mine-1",at=t-300000,text="long\nanswer"},new InstagramEdge{uid="mine-0",at=t-86400001,text="expired"}};
+        see("ok",edges);see("ok",edges);
+        Check(words(feed)=="long\nanswer|ok|ok"&&shown(feed).All(x=>x.slack==0)&&shown(feed)[2].at==t-50000);
+        Check(!json.Serialize(feed.Packet(false)).Contains("mine-")&&feed.Count==1&&feed.Unread==0);
+        edges[0].text="ok!";see("ok!",edges);
+        Check(words(feed)=="long\nanswer|ok|ok!"&&words(new SocialNotifications(ig))==words(feed));
+        // Somebody else signed in to the hidden page.
+        var other=direct("not yours",null);other.ViewerKey=NotificationHistory.InstagramAccount("7654321");
+        for(int i=0;i<3;i++)feed.Accept("instagram",other,changes,pop=>Check(!pop));
+        Check(!words(feed).Contains("not yours"));
+
+        // LINE: a received batch brings the other half of its page. After a reply, one quiet look does.
+        string root=Path.Combine(folder,"line");
+        feed=new SocialNotifications(root);changes=new InboxChanges();
+        var list=new InboxPage{state="ready",rows=new List<InboxRow>()};
+        var messages=new List<RelayTime.Message>();
+        const string reference="12345678901234567890";
+        int finds=0,reads=0,alerts=0;
+        LineTiming.Fetch fixture=(q,id)=>{
+            if(id==null)finds++;else reads++;
+            return System.Threading.Tasks.Task.FromResult(RelayTime.Parse(q,id,id==null?
+                json.Serialize(new{status="OK",candidates=new[]{new{name="Alice",match="exact",@ref=reference}}}):
+                json.Serialize(new{Status="OK",Name="Alice",Ref=id,Examined=messages.Count,Rows=messages})));
+        };
+        Action<string> sample=label=>{
+            var r=LineInbox.Parse(label);r.LineToken="test-token";list.rows=new List<InboxRow>{r};
+            for(int i=0;i<3;i++)feed.Accept("line",list,changes,pop=>{if(pop)alerts++;});
+        };
+        Action<long> step=later=>{feed.lineSync.fetch=fixture;for(int i=0;i<3;i++)feed.SyncLine(list,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+later);};
+        sample("Alice, hi, 今天");
+        t=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        messages.Add(new RelayTime.Message{At=t-3*86400000L,Who="me",Text="long ago"});
+        messages.Add(new RelayTime.Message{At=t-60000,Who="me",Text="are you there"});
+        messages.Add(new RelayTime.Message{At=t,Who="other",Text="yes"});
+        sample("Alice, 1, yes, 今天");step(0);
+        Check(alerts==1&&reads==1&&feed.Unread==1&&words(feed)=="are you there");
+        Check(feed.Command("read"));
+        messages.Add(new RelayTime.Message{At=t+500,Who="me",Text="same"});
+        messages.Add(new RelayTime.Message{At=t+500,Who="me",Text="same"});
+        messages.Add(new RelayTime.Message{At=t+900,Who="me",Text="on my way"});
+        sample("Alice, on my way, 今天");
+        Check(Notices(feed).Single().lineCaption!=null&&!Notices(feed).Single().lineCaption.mine);
+        step(0);
+        Check(reads==2&&words(feed)=="are you there|same|same|on my way"&&Notices(feed).Single().lineCaption.mine);
+        Check(feed.Count==1&&feed.Unread==0&&alerts==1);
+        step(0);step(200000);sample("Alice, on my way, 今天");step(400000);
+        Check(reads==2&&words(feed)=="are you there|same|same|on my way");
+        feed=new SocialNotifications(root);changes=new InboxChanges();sample("Alice, on my way, 今天");step(0);
+        Check(reads==2&&Notices(feed).Single().lineCaption.mine&&words(feed)=="are you there|same|same|on my way");
+        // A sticker has no text to match. A received message confirmed earlier still proves the chat.
+        messages.Add(new RelayTime.Message{At=t+950,Who="me",Text="before the sticker"});
+        sample("Alice, 貼圖, 今天");
+        step(0);step(1000);step(200000);
+        Check(reads==3&&words(feed).EndsWith("|before the sticker")&&!Notices(feed).Single().lineCaption.mine);
+        // A page without either is not this chat. Ask twice, spaced out, then leave it.
+        var chatPage=messages.ToList();messages.Clear();
+        messages.Add(new RelayTime.Message{At=t+1000,Who="me",Text="to another Alice"});
+        sample("Alice, 照片, 今天");
+        step(400000);step(401000);Check(reads==4);
+        step(500000);step(600000);step(700000);Check(reads==5&&finds==5&&!words(feed).Contains("another"));
+        messages.Clear();messages.AddRange(chatPage);
+        // Paused sync asks nothing.
+        sample("Alice, later, 今天");Check(feed.Command("line-sync-pause"));step(900000);Check(finds==5);
+        Check(feed.Command("toggle:line")&&!File.Exists(Path.Combine(root,"previews-line.bin")));
+        // A page that does not hold the message the list shows belongs to somebody else.
+        var query=new LineTiming.Query{own=true,thread="fixture",preview="on my way",low=t,high=t+59999};
+        Check(LineSync.Confirm(query,messages.ToArray()).sent.Length==6);
+        query.preview="other chat";Check(LineSync.Confirm(query,messages.ToArray()).state=="no-match");
+        query.preview="on my way";query.low=t+60000;query.high=t+120000;Check(LineSync.Confirm(query,messages.ToArray()).state=="no-match");
+        messages.Reverse();Check(LineSync.Confirm(query,messages.ToArray()).state=="identity");
+
+        // Bounded, and a damaged line never costs the received messages.
+        var store=new NotificationHistory(Path.Combine(folder,"bounds"));
+        var kept=new List<SocialItem>{new SocialItem{key="threads-1-1",source="threads",title="A",preview="x",threadKey="a",at=t,sourceAt=t}};
+        store.Load("threads",new List<SocialItem>(),new HashSet<string>());
+        for(int i=0;i<NotificationHistory.SentPerChat+50;i++)
+            Check(store.KeepSent("threads","a",new SentLine{id="n"+i,text="m"+i,at=t+i}));
+        Check(store.KeepSent("threads","gone",new SentLine{id="g",text="no chat",at=t})&&!store.KeepSent("threads","a",new SentLine{id="",text="x",at=t}));
+        store.Sent("threads","a").Add(new SentLine{id="bad",text="",at=t+999});
+        store.Save("threads",kept,new HashSet<string>());
+        var back=new NotificationHistory(Path.Combine(folder,"bounds"));var loaded=new List<SocialItem>();
+        back.Load("threads",loaded,new HashSet<string>());
+        Check(!back.Error&&loaded.Count==1&&back.SentCount("threads")==NotificationHistory.SentPerChat-1&&back.Sent("threads","gone").Count==0);
+        Check(back.Sent("threads","a").Max(x=>x.at)==t+NotificationHistory.SentPerChat+49);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS the owner's own messages accompany saved chats, once each, silent, encrypted, bounded, and leave with them");
+    }
     static void CheckPausedChat(string folder){
         SocialSignIn.CheckLetGo();
         Check(Indicators.Tip(3,"ready",null)=="NovaHub · 3 則未讀與待處理");
@@ -2300,6 +2454,7 @@ static class SocialNotificationsTest {
             CheckPausedChat(Path.Combine(temp.FullName,"paused"));
             CheckTips(Path.Combine(temp.FullName,"tips"));
             CheckReadOnPlatform(Path.Combine(temp.FullName,"read-there"));
+            CheckSentMessages(Path.Combine(temp.FullName,"sent"));
             CheckSettledSend(Path.Combine(temp.FullName,"settled"));
             CheckLowerCount(Path.Combine(temp.FullName,"lower"));
             CheckClockBack(Path.Combine(temp.FullName,"back"));

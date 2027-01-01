@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import {localThreads,channels,resolveLink,personTimeline,linkRequest} from './extensionInbox.js'
 
 import {makeDraft} from './socialAssist.js'
+import {socialTimeline} from './socialDisplay.js'
+import {searchMessages} from './inboxSearch.js'
+import {indexMessages} from './dailyDesk.js'
 
 const now=Date.now()
 const row=(source,key,extra={})=>({source,key,title:'Fake',conversation:'same',at:now,preview:'private preview',direct:true,...extra})
@@ -86,4 +89,24 @@ test('a source that reconnects keeps what the link already showed and adds nothi
   const doubt={...packet,items:packet.items.map(i=>({...i,igConfirmed:false}))}
   assert.deepEqual(resolveLink(link,localThreads(doubt,now),[],shown).messages.map(m=>m.id),['c'])
   assert.equal(resolveLink(link,localThreads({...more,sources:{instagram:'account'}},now),[],shown),null)
+})
+
+test('messages written in the original app join the saved ones in order, as the owner\'s own',()=>{
+  const at=new Date(2027,0,2,12).getTime(),item={...row('line','a'),key:'line-a',at,sourceAt:at,
+    exchanges:[{id:'hub',text:'sent from Hub',at:at+2000,mine:true,delivery:'accepted'}],
+    sent:[{id:'before',text:'are you there',at:at-60000,slack:0},{id:'after',text:'on my way',at:at+60000,slack:3600}]}
+  const list=socialTimeline(combineHistory([item]),new Date(at)).map(r=>r.item)
+  assert.deepEqual(list.map(m=>[m.preview,!!m.mine,!!m.estimated,m.delivery]),[['on my way',true,true,undefined],
+    ['sent from Hub',true,false,'accepted'],['private preview',false,false,undefined],['are you there',true,false,undefined]])
+  assert.ok(list.every(m=>!m.unread&&m.conversation==='same'&&m.source==='line'))
+  assert.equal(new Set(list.map(m=>m.key)).size,4)
+  // The contact view shows them too, without opening a reply hold or a draft on them.
+  const [chat]=localThreads({...packet,items:[item]},at)
+  assert.equal(chat.messages.length,1)
+  assert.equal(chat.messages[0].held,false)
+  assert.deepEqual(personTimeline([chat]).map(m=>[m.text,!!m.mine]),[['are you there',true],['private preview',false],['sent from Hub',true],['on my way',true]])
+  const {latest}=indexMessages(combineHistory([item]))
+  assert.deepEqual(latest.map(m=>m.key),['line-a'])
+  const find=direction=>searchMessages(socialTimeline(combineHistory([item]),new Date(at)),{query:'my way',direction,now:new Date(at)}).length
+  assert.deepEqual([find('sent'),find('received'),find('')],[1,0,1])
 })

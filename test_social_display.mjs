@@ -80,6 +80,10 @@ function igDelivery(){
 test('IG uses only already loaded text from the one verified sender, keeping distinct IDs',()=>{
   const {read,scope,records}=igDelivery()
   assert.deepEqual(read()[0].entries.map(x=>x.uid),['id-0','id-2'])
+  // The viewer's own message is returned apart, never among the received ones.
+  assert.deepEqual(read()[0].sent.map(x=>[x.uid,x.text]),[['id-1','same']])
+  records.m1.is_unsent=true;assert.deepEqual(read()[0].sent,[])
+  records.m1.is_unsent=false;records.m1.sender_fbid='333333';assert.deepEqual(read()[0].sent,[])
   records.text2.text_body='ambiguous'
   assert.deepEqual(read()[0].entries.map(x=>x.uid),['id-0'])
   scope.rows[0].since=Date.now()+60000
@@ -261,8 +265,14 @@ test('IG button IDs require agreement inside the same inbox row, without visitin
   label.__reactFiber$fixture={stateNode:label,memoizedProps:{timestampMsString:String(instant)}}
   assert.equal(run().rows[0].timestamp,new Date(instant).toISOString())
   assert.equal(run().rows[0].incoming,false)
+  for(const [text,own] of [['你：sent','sent'],['You: 好，7: 30 見','好，7: 30 見'],['草稿：later',undefined],['Draft: later',undefined],
+      ['你傳送了一張相片。',undefined],['你可以嗎',undefined],['你：',undefined]]){
+    parts[1].innerText=text
+    assert.equal(run().rows[0].sent,own,text)
+  }
   parts[1].innerText='hello'
   assert.equal(run().rows[0].incoming,true)
+  assert.equal(run().rows[0].sent,undefined)
   activity.last_activity_timestamp_ms=String(instant+2000)
   assert.equal(run().rows[0].timestamp,'ago:86400')
   activity.last_activity_timestamp_ms=label.__reactFiber$fixture.memoizedProps.timestampMsString=String(Date.now()+120000)
