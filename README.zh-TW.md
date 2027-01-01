@@ -4,7 +4,7 @@
 
 米娜在 LINE 改了集合地點，阿樂在 IG 問要不要幫你留咖啡店的座位。你可以在同一個視窗找到兩則訊息，把邀約收進行程，記下還沒回覆的人。AI 聊天室保留獨立清單。
 
-**[下載 NovaHub v0.8.0 Windows x64 安裝包](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.0/NovaHub-0.8.0-setup.exe)** · [版本說明與檢查碼](https://github.com/Ryan529616/NovaHub/releases/tag/v0.8.0) · [36 秒繁中示範影片](https://github.com/Ryan529616/NovaHub/raw/refs/heads/main/docs/novahub-zh-TW.mp4) · [English](README.md)
+**[下載 NovaHub v0.8.1 Windows x64 安裝包](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.1/NovaHub-0.8.1-setup.exe)** · [版本說明與檢查碼](https://github.com/Ryan529616/NovaHub/releases/tag/v0.8.1) · [36 秒繁中示範影片](https://github.com/Ryan529616/NovaHub/raw/refs/heads/main/docs/novahub-zh-TW.mp4) · [English](README.md)
 
 **不用登入就能試。** 第一次開啟選「先用範例試試」。打開 IG 的咖啡邀約，按書籤，選「週六單車行」和「等我回覆」。再到「Nova Deck → 離開期間」勾選兩則訊息，預覽整理行程的提問。示範模式不會呼叫 AI。
 
@@ -53,10 +53,10 @@
 
 支援 64 位元 Windows 10 1809 以上與 Windows 11，目前已在 Windows 11 測試。網頁連線需要 Microsoft Edge WebView2。
 
-1. 下載[安裝檔](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.0/NovaHub-0.8.0-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.0/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
+1. 下載[安裝檔](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.1/NovaHub-0.8.1-setup.exe)與 [SHA256SUMS.txt](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.1/SHA256SUMS.txt)。安裝檔尚未簽章，請先在 PowerShell 比對雜湊，無法確認來源時請勿執行。
 
    ```powershell
-   Get-FileHash .\NovaHub-0.8.0-setup.exe -Algorithm SHA256
+   Get-FileHash .\NovaHub-0.8.1-setup.exe -Algorithm SHA256
    ```
 
 2. 首次啟動可以打開社群收件匣、試用範例，或設定 AI 聊天室。選社群後，下次會優先開啟收件匣。是否允許讀取通知會另外詢問。升級使用者保留原本的啟動方式。
@@ -237,7 +237,7 @@ NovaHub 另外認得三個寫在 `io.github.ryan529616.agent-hub` 底下的欄�
 
 ## Windows 自動更新
 
-v0.7.0 或更早版本要先手動升級一次，因為 GitHub 倉庫和安裝檔已改名。請儲存工作、從系統匣退出，執行 `NovaHub-0.8.0-setup.exe`，安裝到原本的位置。不用先解除安裝，登入、設定和資料都會保留。
+v0.7.0 或更早版本要先手動升級一次，因為 GitHub 倉庫和安裝檔已改名。請儲存工作、從系統匣退出，執行 `NovaHub-0.8.1-setup.exe`，安裝到原本的位置。不用先解除安裝，登入、設定和資料都會保留。
 
 從 v0.7.1 起，可在 Windows 右下角的 NovaHub 圖示按右鍵，選「軟體更新」。可按「立即檢查更新」，或勾選「閒置時自動更新」。取消勾選即可停用，設定只影響目前的 Windows 使用者。
 
@@ -250,7 +250,7 @@ v0.7.0 或更早版本要先手動升級一次，因為 GitHub 倉庫和安裝�
 安裝檔尚未經 Windows Authenticode 簽章。GitHub 的[建置流程](.github/workflows/windows.yml)會在 Windows 執行測試、建置並核對安裝檔。推送版本標籤時，獨立工作會建立 GitHub 來源證明。安裝前可用 GitHub CLI 核對工作流程及標籤。
 
 ```powershell
-gh attestation verify .\NovaHub-0.8.0-setup.exe -R Ryan529616/NovaHub --signer-workflow Ryan529616/NovaHub/.github/workflows/windows.yml --source-ref refs/tags/v0.8.0 --deny-self-hosted-runners
+gh attestation verify .\NovaHub-0.8.1-setup.exe -R Ryan529616/NovaHub --signer-workflow Ryan529616/NovaHub/.github/workflows/windows.yml --source-ref refs/tags/v0.8.1 --deny-self-hosted-runners
 ```
 
 這項驗證由使用者執行。內建更新程式仍核對 GitHub 檔案摘要及 SHA-256。發行者若已有受信任的程式碼簽署憑證，可在本機使用 `python installer\pack.py --sign-thumbprint <40位十六進位指紋>`。流程透過 Windows SDK SignTool 選用目前使用者的 My 憑證庫，簽署桌面程式、內嵌更新程式、背景助手、歷史讀取程式和安裝檔，要求有效時間戳記。驗證失敗時停止。雜湊鎖定的 LINE 讀取程式與第三方檔案保留原樣。
