@@ -36,7 +36,7 @@ onUnmounted(()=>window.removeEventListener('focus',back))
 </script>
 <template>
   <form class="welcome" @submit.prevent="first?start():rename()">
-    <button v-if="first" type="button" class="text" @click="setEnglish(!english)">{{english?'繁體中文':'English'}}</button>
+    <button v-if="first" type="button" class="language" @click="setEnglish(!english)">{{english?'繁體中文':'English'}}</button>
     <div v-if="first" class="hello"><img src="/orbit.svg" alt=""><h1>NovaHub</h1><p>{{tr('看完朋友的來訊，回到剛才的工作。','Catch up with friends. Come back to your work.')}}</p></div>
     <label class="name">{{tr('AI 和朋友怎麼稱呼你','Your display name')}}
       <span><input v-model="name" @input="editingName=true" maxlength="24" autocomplete="off" :placeholder="tr('選填','Optional')"><button v-if="!first" class="flat" :disabled="busy||!view||name.trim()===saved">{{tr('儲存','Save')}}</button></span>
@@ -53,6 +53,9 @@ onUnmounted(()=>window.removeEventListener('focus',back))
   </form>
 </template>
 <style scoped>
+/* The first start puts its Back button at the top left. */
+.language{display:flex;margin:-6px -9px 0 auto;padding:7px 9px;font-size:13px;font-weight:550;color:var(--blue)}
+.language:hover{background:var(--input)}
 .hello{text-align:center;margin-bottom:22px}
 .hello img{width:52px;height:52px}
 .hello h1{font-size:22px;margin:10px 0 0;letter-spacing:-.4px}
