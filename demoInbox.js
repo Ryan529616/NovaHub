@@ -21,6 +21,10 @@ export function createDemo(en=false,now=Date.now()){
     [1,21,'外面有停單車的地方，還有海景！','They have bike racks and a view of the water.'],
     [1,57,'我找到你之前問的那間咖啡店了！','I found that little place by the beach!']
   ])items.push({...items[i],key:'sample-'+items.length,at:now-age*60000,preview:en?text:zh,unread:false})
+  for(const [i,age,zh,text] of [
+    [0,24,'對，八點在舊碼頭見。','Yes, eight at the old pier.'],
+    [1,40,'太好了，有地方停單車嗎？','Great! Is there somewhere to park the bikes?']
+  ])items[i].sent=[{id:'sample-own-'+i,text:en?text:zh,at:now-age*60000,slack:0}]
   items.push({source:'line',title:en?'Bike shop':'單車小舖',preview:en?'Weekend offers':'週末優惠',
     at:now-6900000,key:'sample-offer',ignored:'promotion',unread:false})
   return {items,agreed:true,off:[],state:'ready',opens:false,sources:Object.fromEntries(samples.map(([id])=>[id,'ready']))}

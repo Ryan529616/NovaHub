@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createDemo,demoAction} from './demoInbox.js'
 import {sourceHealth,acceptPulse,staleAfter} from './inboxHealth.js'
 import {socialTimeline,inboxGroups} from './socialDisplay.js'
+import {combineHistory} from './extensionInbox.js'
 import {makeDraft} from './socialAssist.js'
 const now=Date.UTC(2026,11,29,6)
 test('retry timing is shown only during a scheduled, recoverable failure',()=>{
@@ -39,6 +40,21 @@ test('demo instances have independent local actions, no identifiers or transfer 
     const prompt=makeDraft(a.items.slice(0,2),'plans',en,false)
     for(const i of a.items.slice(0,2)){assert.ok(prompt.includes(i.preview));assert.ok(!prompt.includes(i.title))}
     assert.ok(!prompt.includes(a.items[2].preview))
+  }
+})
+test('the sample shows both sides of a chat, and an own message is never unread or shared',()=>{
+  for(const en of [false,true]){
+    const {items}=createDemo(en,now)
+    for(const i of [0,1]){
+      const chat=socialTimeline(combineHistory(items.filter(x=>x.conversation===items[i].conversation))).map(r=>r.item)
+      const own=chat.filter(x=>x.mine)
+      assert.equal(own.length,1)
+      assert.ok(!own[0].unread&&own[0].preview)
+      // It answers one message and another one came after it.
+      const place=chat.indexOf(own[0])
+      assert.ok(place>0&&place<chat.length-1)
+      assert.ok(!makeDraft([items[i]],'plans',en,false).includes(own[0].preview))
+    }
   }
 })
 test('list check, latest receipt, account status and offline are independent',()=>{

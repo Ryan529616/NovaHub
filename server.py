@@ -23,7 +23,7 @@ from settings import DATA, HOME, PORT, ROOT
 from setup import Setup
 from update_gate import UpdateGate
 
-VERSION = "0.7.1"
+VERSION = "0.8.0"
 
 def web_app(hub, port=PORT, classroom=None, outside=None, updates=None):
     from extension_host import ExtensionHost
