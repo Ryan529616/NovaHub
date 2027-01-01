@@ -1,4 +1,4 @@
-# NovaHub extension SDK v1.2 (v0.8.1)
+# NovaHub extension SDK v1.2 (v0.8.2)
 
 The desktop app keeps social inbox connectors separate from agent conversations. It does not need Beeper Desktop, a hosted extension registry or an MCP server. Existing MCP tools and pages are unchanged.
 

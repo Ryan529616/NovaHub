@@ -4,7 +4,7 @@
 
 Mina moves the meeting point on LINE. Leo offers to save you a café seat on Instagram. Find both messages in one window, save the invitation to a Space and remember who still needs a reply. Your AI conversations have their own list.
 
-**[Download NovaHub v0.8.1 for Windows x64](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.1/NovaHub-0.8.1-setup.exe)** · [Release notes and checksum](https://github.com/Ryan529616/NovaHub/releases/tag/v0.8.1) · [36-second demo](https://github.com/Ryan529616/NovaHub/raw/refs/heads/main/docs/novahub.mp4) · [繁體中文](README.zh-TW.md)
+**[Download NovaHub v0.8.2 for Windows x64](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.2/NovaHub-0.8.2-setup.exe)** · [Release notes and checksum](https://github.com/Ryan529616/NovaHub/releases/tag/v0.8.2) · [36-second demo](https://github.com/Ryan529616/NovaHub/raw/refs/heads/main/docs/novahub.mp4) · [繁體中文](README.zh-TW.md)
 
 **Try it without signing in.** Pick **Try demo** on first launch, open the Instagram invite and click the bookmark. Choose **Saturday ride** and **My turn**. Open **Nova Deck → Catch up** to select two messages and preview a prompt. The sample never contacts an AI provider.
 
@@ -51,10 +51,10 @@ In the live inbox, choose **Summarize**, **Draft a reply** or **Find plans**, th
 
 ## Get started on Windows
 
-1. Use **64-bit Windows 10 1809 or later**. Tested on Windows 11. Browser connections use Microsoft Edge WebView2. Compare the installer hash with [SHA256SUMS.txt](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.1/SHA256SUMS.txt).
+1. Use **64-bit Windows 10 1809 or later**. Tested on Windows 11. Browser connections use Microsoft Edge WebView2. Compare the installer hash with [SHA256SUMS.txt](https://github.com/Ryan529616/NovaHub/releases/download/v0.8.2/SHA256SUMS.txt).
 
    ```powershell
-   Get-FileHash .\NovaHub-0.8.1-setup.exe -Algorithm SHA256
+   Get-FileHash .\NovaHub-0.8.2-setup.exe -Algorithm SHA256
    ```
 
 2. Choose **Open social inbox**, **Try demo** or **Set up AI chats**. Choosing the inbox sets your start screen. You still decide separately whether to grant notification access. Existing installations keep their previous start behavior.
@@ -75,7 +75,7 @@ Change language, appearance and sounds in **Settings → General**. Some advance
 <details>
 <summary>Upgrading from an earlier version or enabling automatic updates</summary>
 
-Versions through v0.7.0 need a one-time manual upgrade, because the repository and installer have new names. Save your work, exit from the tray and run `NovaHub-0.8.1-setup.exe` in the same location. Do not uninstall first. Your sign-ins, settings and data stay in place.
+Versions through v0.7.0 need a one-time manual upgrade, because the repository and installer have new names. Save your work, exit from the tray and run `NovaHub-0.8.2-setup.exe` in the same location. Do not uninstall first. Your sign-ins, settings and data stay in place.
 
 In v0.7.1 or later, right-click the Windows tray icon and open **軟體更新**. **立即更新** (Update now) checks for a new version, installs it and reopens NovaHub, even while its window is open. Saved text drafts are kept. If a file is unsent, a window is open or an AI is still working, it lists them and asks first. In v0.8.1 and earlier this item is **立即檢查更新**, which only checks.
 
@@ -172,7 +172,7 @@ The [Traditional Chinese guide](README.zh-TW.md) also covers tool permissions, c
 The installer is **unsigned on Windows**. The [Actions workflow](.github/workflows/windows.yml) tests, builds and checks the package on Windows. A separate job creates GitHub artifact attestations on version tag pushes. To verify the workflow and tag before installing, use the GitHub CLI.
 
 ```powershell
-gh attestation verify .\NovaHub-0.8.1-setup.exe -R Ryan529616/NovaHub --signer-workflow Ryan529616/NovaHub/.github/workflows/windows.yml --source-ref refs/tags/v0.8.1 --deny-self-hosted-runners
+gh attestation verify .\NovaHub-0.8.2-setup.exe -R Ryan529616/NovaHub --signer-workflow Ryan529616/NovaHub/.github/workflows/windows.yml --source-ref refs/tags/v0.8.2 --deny-self-hosted-runners
 ```
 
 This is a manual check. The built-in updater checks GitHub asset digests and the SHA-256 file. Publishers with a trusted code-signing certificate in the current user's Windows My store can run `python installer\pack.py --sign-thumbprint <40-hex-digit-thumbprint>` locally. Windows SDK SignTool signs the desktop app, embedded updater, background helpers, history reader and installer. Missing signatures or timestamps fail the signing build. The hash-pinned LINE reader and third-party files keep their original bytes.
