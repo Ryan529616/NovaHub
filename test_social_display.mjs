@@ -365,7 +365,7 @@ test('hidden inbox classifies timed incoming previews, outgoing drafts and prese
   assert.equal(fb({'data-timestamp':String(Date.now()+60000)}).resolution,3600)
   for(const site of ['instagram','threads','messenger']){
     const r=parse(site,'嗨','2 小時前')
-    assert.equal(r.incoming,true);assert.equal(r.unread,false);assert.equal(r.timestamp,'ago:7200')
+    assert.equal(r.incoming,true);assert.equal(r.unread,false);assert.equal(r.marked,false);assert.equal(r.timestamp,'ago:7200')
     for(const s of ['你：hello','You sent a photo','你分享了一則貼文','草稿：等等','2 分鐘前上線','Active now'])
       assert.equal(parse(site,s,'1m').incoming,false)
     assert.equal(parse(site,'你好','3 days ago').timestamp,'ago:259200')

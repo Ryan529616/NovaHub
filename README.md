@@ -32,7 +32,7 @@ Demo mode uses fictional messages. Try search, pinning, muting, Later, an editab
 
 Mina moved the meeting point on LINE. Leo found a café on Instagram. June has a spare helmet on Messenger, and Ren suggested a route on Threads.
 
-1. **Catch up.** Search by name or text across available previews. Open a row to see what Hub received. Marking it read in Hub changes the local count. Opening the original app may send a read receipt.
+1. **Catch up.** Search by name or text across available previews. Open a row to see what Hub received. Marking it read in Hub changes the local count. Opening the original app may send a read receipt. Chats you read in the original app are marked read in Hub too. Tips for new messages show the app, the sender, their photo and the text. On a locked screen they only show the app and how many.
 2. **Come back later.** Choose **Remind → In 1 hour** on the café invitation. Find it in **Later**. Reminders appear while Hub runs. Overdue ones stay until dismissed or cleared. You can also pin a conversation or mute its Hub alerts while keeping unread counts.
 3. **Pick what to share.** For help planning the ride, use the sparkle button and select just the meeting point and the invitation. Review the draft before sharing it. You decide if anything goes to an AI provider.
 

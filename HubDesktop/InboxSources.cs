@@ -20,6 +20,8 @@ sealed class InboxRow {
     public string preview {get;set;}
     public string withoutEmoji {get;set;}
     public bool unread {get;set;}
+    // Still drawn as unread although the line shows a status, such as typing, instead of a message.
+    public bool marked {get;set;}
     public string image {get;set;}
     public int count {get;set;}
     public bool business {get;set;}
@@ -43,6 +45,8 @@ sealed class InboxRow {
     internal bool Initial;
     // When this change came to light after a gap in the readings: the last look before it. Otherwise 0.
     internal long Since;
+    // Since when the list has shown this preview as read, without a break. 0 while it is unread.
+    internal long ReadSince;
     internal int above,below;
 }
 sealed class InboxPage {
@@ -191,7 +195,7 @@ sealed class InboxChanges {
     HashSet<string> presentLast=new HashSet<string>();
     readonly Dictionary<string,Seen> previous=new Dictionary<string,Seen>();
     readonly Dictionary<string,string> pending=new Dictionary<string,string>();
-    struct First {public string body,clock;public long time,since;public int unreadCount;public bool live;}
+    struct First {public string body,clock;public long time,since,readAt;public int unreadCount;public bool live;}
     Dictionary<string,First> markers=new Dictionary<string,First>();
     internal long lastPoll;
     string owner;
@@ -261,6 +265,7 @@ sealed class InboxChanges {
                 first=new First{body=body,time=observed,since=since,live=continuous&&known&&samples>=2};
             }
             first.unreadCount=r.unread?r.count:0;
+            r.ReadSince=first.readAt=r.unread||r.marked?0:first.readAt>0?first.readAt:observed;
             first.clock=clock;clocks[id]=first;
             r.FirstSeenAt=first.time;r.LiveChange=first.live;
             if(stable&&r.unread&&stableUnread!=null)stableUnread(r);

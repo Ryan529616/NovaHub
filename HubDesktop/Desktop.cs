@@ -190,7 +190,7 @@ sealed partial class Desktop : Form {
         ApplyFrame(dark);
         HandleCreated+=delegate{ApplyFrame(darkFrame);};
         SystemColorsChanged+=delegate{ApplyFrame(darkFrame);};
-        indicators=new Indicators(this,ShowHub,Retry,ExitUI,OpenTip);
+        indicators=new Indicators(this,ShowHub,Retry,ExitUI,OpenTip,social.Note,Data);
 #if !FIXTURE
         updates=new DesktopUpdates(indicators.Menu,service,CanUpdate,PageIdle,ExitUI,Record);
         VisibleChanged+=delegate{updates.VisibilityChanged();};
@@ -250,7 +250,7 @@ sealed partial class Desktop : Form {
         if(!agreed)return;
         var panel=signIn as SocialSignIn;
         if(panel!=null)panel.LetGo();
-        indicators.FlushPending(social.AudibleUnreadFor);inboxSources.Poll();
+        indicators.FlushPending();inboxSources.Poll();
         long now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if(InboxRecovery.Reached(now,nextPulse,12000)){nextPulse=now+12000;ReportListChecks();}
         await social.Poll(ShowSocial);
@@ -323,9 +323,7 @@ sealed partial class Desktop : Form {
         indicators.Paused=signIn is SocialSignIn&&((SocialSignIn)signIn).Paused?((SocialSignIn)signIn).Brand:null;
         indicators.Update(hubCount+social.Unread,status,pop);
         if(pop&&!indicators.Foreground){
-            indicators.Signal("line",social.NewLineAlertCount());
-            indicators.Signal("messenger",social.NewMessengerAlertCount());
-            indicators.Signal("instagram",social.NewInstagramAlertCount());
+            foreach(var source in new[]{"line","messenger","instagram"})indicators.Signal(social.NewAlerts(source));
         }
         Record();
         if(!loaded||web==null)return;
@@ -349,9 +347,8 @@ sealed partial class Desktop : Form {
         try{Process.Start(new ProcessStartInfo(u.AbsoluteUri){UseShellExecute=true});}
         catch(System.ComponentModel.Win32Exception){}
     }
-    void OpenTip(string source){
-        var key=source==null?null:social.NewestUnread(source);
-        if(key==null||!OpenSocial(key))ShowHub();
+    void OpenTip(TipNote note){
+        if(note==null||!OpenSocial(note.key))ShowHub();
     }
     bool openingSocial;
     bool OpenSocial(string key){

@@ -2,8 +2,140 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+
+// What a tip may say about one message. Looked up when the tip is shown,
+// so a message that was read in the meantime never pops up.
+sealed class TipNote {
+    internal string key,source,name,text,photo;
+    static string Brand(string source){
+        return source=="line"?"LINE":source=="instagram"?"Instagram":source=="messenger"?"Messenger":"Threads";
+    }
+    // Oldest first. Windows cuts a title at 63 characters and a body at 255.
+    internal static string[] Words(IList<TipNote> notes,bool locked){
+        var last=notes[notes.Count-1];
+        string app=Brand(last.source);
+        // Never put contact names or message text on the lock screen.
+        if(locked)return new[]{"NovaHub",app+" 有 "+notes.Count+" 則新訊息"};
+        string name=SocialNotifications.Plain(last.name,40),text=SocialNotifications.Plain(last.text,180);
+        return new[]{name==""?app:app+" · "+name,
+            (text==""?"傳來新訊息":text)+(notes.Count>1?"\n另有 "+(notes.Count-1)+" 則新訊息":"")};
+    }
+}
+
+// What a tip shows beside the text: the sender's photo with the app's icon on it, like a
+// row in the inbox, or only the app's icon when there is no photo or the screen is locked.
+static class TipPicture {
+    const int Size=144;
+    internal static Bitmap Draw(TipNote note,bool locked,string desktop){
+        var art=SocialBadges.Read(desktop,note.source);
+        // The corners of each icon, as a part of its width.
+        float corner=art==null||note.source=="messenger"?.5f:.28f;
+        var all=new RectangleF(0,0,Size,Size);
+        var picture=new Bitmap(Size,Size,PixelFormat.Format32bppArgb);
+        using(var g=Graphics.FromImage(picture))
+        using(var face=locked?null:Photo(note.photo)){
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+            if(face==null){Logo(g,all,note.source,art,corner);return picture;}
+            Fill(g,all,.5f,face);
+            var place=new RectangleF(Size-58,Size-58,58,58);
+            // A clear ring, so the icon stands out on light and dark tips.
+            g.CompositingMode=CompositingMode.SourceCopy;
+            using(var ring=Shape(RectangleF.Inflate(place,6,6),corner))g.FillPath(Brushes.Transparent,ring);
+            g.CompositingMode=CompositingMode.SourceOver;
+            Logo(g,place,note.source,art,corner);
+        }
+        return picture;
+    }
+    static Bitmap Photo(string data){
+        const string prefix="data:image/jpeg;base64,";
+        if(data==null||data.Length>24000||!data.StartsWith(prefix,StringComparison.Ordinal))return null;
+        try{
+            using(var input=new MemoryStream(Convert.FromBase64String(data.Substring(prefix.Length))))
+            using(var image=Image.FromStream(input,false,true))return new Bitmap(image);
+        }catch(FormatException){}catch(ArgumentException){}catch(ExternalException){}catch(OutOfMemoryException){}
+        return null;
+    }
+    static GraphicsPath Shape(RectangleF r,float corner){
+        float d=r.Width*corner*2;
+        var path=new GraphicsPath();
+        path.AddArc(r.X,r.Y,d,d,180,90);path.AddArc(r.Right-d,r.Y,d,d,270,90);
+        path.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);path.AddArc(r.X,r.Bottom-d,d,d,90,90);
+        path.CloseFigure();
+        return path;
+    }
+    // Fills the shape with the middle square of an image. A brush keeps the edge smooth, a clip does not.
+    static void Fill(Graphics g,RectangleF to,float corner,Bitmap image){
+        float side=Math.Min(image.Width,image.Height),scale=to.Width/side;
+        using(var brush=new TextureBrush(image,WrapMode.TileFlipXY))
+        using(var shape=Shape(to,corner)){
+            brush.TranslateTransform(to.X-(image.Width-side)/2*scale,to.Y-(image.Height-side)/2*scale);
+            brush.ScaleTransform(scale,scale);
+            g.FillPath(brush,shape);
+        }
+    }
+    static void Logo(Graphics g,RectangleF to,string source,byte[] art,float corner){
+        if(art!=null){
+            using(var input=new MemoryStream(art))
+            using(var image=Image.FromStream(input))
+            using(var copy=new Bitmap(image))g.DrawImage(copy,to);
+            return;
+        }
+        // Without artwork on this computer: the colours and simple marks of the inbox, on a 24 unit grid.
+        var state=g.Save();
+        g.TranslateTransform(to.X,to.Y);g.ScaleTransform(to.Width/24,to.Height/24);
+        var disc=new RectangleF(0,0,24,24);
+        using(Brush fill=source=="instagram"?
+            (Brush)new LinearGradientBrush(new PointF(3,24),new PointF(21,0),Color.Black,Color.Black){InterpolationColors=new ColorBlend{
+                Colors=new[]{Color.FromArgb(238,117,51),Color.FromArgb(202,35,106),Color.FromArgb(128,81,221)},Positions=new[]{0f,.5f,1f}}}:
+            new SolidBrush(source=="line"?Color.FromArgb(6,134,68):source=="messenger"?Color.FromArgb(65,105,243):Color.FromArgb(27,29,37))){
+            g.FillEllipse(fill,disc);
+            using(var pen=new Pen(Color.White,1.5f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round}){
+                if(source=="instagram"){
+                    using(var box=Shape(new RectangleF(6,6,12,12),.27f))g.DrawPath(pen,box);
+                    g.DrawEllipse(pen,9.4f,9.4f,5.2f,5.2f);g.FillEllipse(Brushes.White,14.5f,7.9f,1.5f,1.5f);
+                }else if(source=="threads"){
+                    g.DrawEllipse(pen,9.3f,9.3f,5.4f,5.4f);
+                    g.DrawLine(pen,14.7f,9.3f,14.7f,13);g.DrawArc(pen,14.7f,11.4f,3.3f,3.3f,180,-180);
+                    g.DrawArc(pen,6,6,12,12,0,-310);g.DrawLine(pen,18,12,18,13);
+                }else{
+                    using(var bubble=new GraphicsPath()){
+                        bubble.AddArc(5.8f,5.8f,12.4f,11.6f,125,330);
+                        bubble.AddLine(13,17.3f,8,18.8f);bubble.CloseFigure();
+                        g.DrawPath(pen,bubble);
+                    }
+                    if(source=="messenger")g.DrawLines(pen,new[]{new PointF(8.8f,13),new PointF(11,10.4f),new PointF(13,12.6f),new PointF(15.2f,10.2f)});
+                }
+            }
+        }
+        g.Restore(state);
+    }
+}
+
+// Messages that still need a tip, by key and oldest first. Whatever arrives within
+// 12 seconds of the last tip from the same app waits and is then shown together.
+sealed class TipQueue {
+    readonly List<string> waiting=new List<string>();
+    readonly Dictionary<string,long> shown=new Dictionary<string,long>();
+    internal bool Empty {get{return waiting.Count==0;}}
+    internal void Add(IEnumerable<string> keys){waiting.AddRange(keys.Where(k=>!waiting.Contains(k)));}
+    internal void Clear(){waiting.Clear();}
+    // Everything due from one app, or nothing. Messages that no longer need a tip are dropped.
+    internal List<TipNote> Next(Func<string,TipNote> look,long now){
+        var notes=waiting.Select(look).Where(n=>n!=null).ToList();
+        var due=notes.FirstOrDefault(n=>!shown.ContainsKey(n.source)||now-shown[n.source]>=12000);
+        var batch=notes.Where(n=>due!=null&&n.source==due.source).ToList();
+        waiting.Clear();waiting.AddRange(notes.Except(batch).Select(n=>n.key));
+        if(due!=null)shown[due.source]=now;
+        return batch;
+    }
+}
 
 sealed class Indicators : IDisposable {
     [ComImport,Guid("56FDF344-FD6D-11d0-958A-006097C9A090")] class TaskbarList {}
@@ -22,8 +154,29 @@ sealed class Indicators : IDisposable {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [StructLayout(LayoutKind.Sequential)] struct Flash { public uint size;public IntPtr hwnd;public uint flags,count,timeout; }
     [DllImport("user32.dll")] static extern bool FlashWindowEx(ref Flash state);
+    [DllImport("wtsapi32.dll")] static extern bool WTSQuerySessionInformationW(IntPtr server,int session,int info,out IntPtr buffer,out int size);
+    [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr buffer);
+    // WTSSessionInfoEx of this session: level at 0, lock flag at 16 (1 is unlocked). Anything unknown counts as locked.
+    internal static bool Locked(){
+        IntPtr info;int size;
+        if(!WTSQuerySessionInformationW(IntPtr.Zero,-1,25,out info,out size))return true;
+        try{return size<20||Marshal.ReadInt32(info,0)!=1||Marshal.ReadInt32(info,16)!=1;}
+        finally{WTSFreeMemory(info);}
+    }
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct TrayData {
+        public int size;public IntPtr hwnd;public int id,flags,message;public IntPtr icon;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)]public string tip;
+        public int state,stateMask;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=256)]public string text;
+        public int timeout;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=64)]public string title;
+        public int look;public Guid guid;public IntPtr picture;
+    }
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern bool Shell_NotifyIconW(int action,ref TrayData data);
     readonly Form window;
     readonly NotifyIcon tray;
+    readonly string desktop;
+    IntPtr picture;
     internal ContextMenuStrip Menu {get{return tray.ContextMenuStrip;}}
     ITaskbarList3 taskbar;
     Icon number;
@@ -46,8 +199,8 @@ sealed class Indicators : IDisposable {
     internal int MessengerTipFailed {get;private set;}
     internal int InstagramTipFailed {get;private set;}
     internal event Action LineTipChanged=delegate{};
-    internal Indicators(Form form,Action open,Action retry,Action exit,Action<string> visit){
-        window=form;
+    internal Indicators(Form form,Action open,Action retry,Action exit,Action<TipNote> visit,Func<string,TipNote> note,string folder){
+        window=form;look=note;desktop=folder;
         var menu=new ContextMenuStrip();
         menu.Items.Add("開啟 NovaHub",null,(s,e)=>open());
         menu.Items.Add("重新連線",null,(s,e)=>retry());
@@ -70,55 +223,66 @@ sealed class Indicators : IDisposable {
             currentTip=null;LineTipChanged();
         };
     }
-    readonly System.Diagnostics.Stopwatch lineTip=new System.Diagnostics.Stopwatch();
-    readonly System.Diagnostics.Stopwatch messengerTip=new System.Diagnostics.Stopwatch();
-    readonly System.Diagnostics.Stopwatch instagramTip=new System.Diagnostics.Stopwatch();
-    readonly System.Diagnostics.Stopwatch activeTip=new System.Diagnostics.Stopwatch();
-    readonly Queue<string> waitingTips=new Queue<string>();
-    string currentTip,lastTip;
+    readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+    long tipAt;
+    readonly Func<string,TipNote> look;
+    readonly TipQueue waiting=new TipQueue();
+    string currentTip;
+    TipNote lastTip;
     bool quiet;
-    internal bool Quiet {set{quiet=value;if(value){waitingTips.Clear();Blink(false);}}}
-    readonly System.Diagnostics.Stopwatch lastPriority=new System.Diagnostics.Stopwatch();
-    internal void Priority(){
-        if(lastPriority.IsRunning&&lastPriority.ElapsedMilliseconds<15000)return;
-        lastPriority.Restart();Generic("常用聯絡人有新訊息 · New message from a favorite");
-    }
-    internal void Reminder(){Generic("有待處理事項到期 · Reminder due");}
-    void Generic(string body){
+    internal bool Quiet {set{quiet=value;if(value){waiting.Clear();Blink(false);}}}
+    internal void Reminder(){
         lastTip=null;
-        try{tray.ShowBalloonTip(4500,"NovaHub",body,ToolTipIcon.None);}
+        try{tray.ShowBalloonTip(4500,"NovaHub","有待處理事項到期 · Reminder due",ToolTipIcon.None);}
         catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
     }
-    internal void Signal(string source,int count){
-        if(quiet)return;
-        if(count<1||Foreground||source!="line"&&source!="messenger"&&source!="instagram")return;
-        bool line=source=="line";
-        var elapsed=line?lineTip:source=="instagram"?instagramTip:messengerTip;
-        if(elapsed.IsRunning&&elapsed.ElapsedMilliseconds<12000)return;
-        // One NotifyIcon has a single balloon lifecycle. Keep a simultaneous
-        // delivery on the other platform until the current balloon closes.
-        if(currentTip!=null&&currentTip!=source&&activeTip.ElapsedMilliseconds<14000){
-            if(!waitingTips.Contains(source))waitingTips.Enqueue(source);
-            return;
-        }
-        currentTip=lastTip=source;activeTip.Restart();
-        if(line)LineTipRequests++;else if(source=="instagram")InstagramTipRequests++;else MessengerTipRequests++;
+    internal void Signal(string[] keys){if(!quiet&&!Foreground)Queue(keys);}
+    // The page asks for a favorite by key in focus mode, where everything else stays silent.
+    internal void Priority(string key){Queue(new[]{key});}
+    void Queue(string[] keys){
+        waiting.Add(keys);
+        FlushPending();
+    }
+    internal void FlushPending(){
+        if(waiting.Empty)return;
+        if(Foreground){waiting.Clear();return;}
+        // One NotifyIcon has a single balloon lifecycle. Never replace a tip that is still up.
+        if(currentTip!=null&&clock.ElapsedMilliseconds-tipAt<14000)return;
+        var notes=waiting.Next(look,clock.ElapsedMilliseconds);
+        if(notes.Count==0)return;
+        Show(notes);LineTipChanged();
+    }
+    void Show(List<TipNote> notes){
+        lastTip=notes[notes.Count-1];
+        string source=currentTip=lastTip.source;
+        tipAt=clock.ElapsedMilliseconds;
+        if(source=="line")LineTipRequests++;else if(source=="instagram")InstagramTipRequests++;else if(source=="messenger")MessengerTipRequests++;
         try{
-            // Never include contact names, avatars or message text on the lock screen.
-            tray.ShowBalloonTip(5000,"NovaHub",(line?"LINE":source=="instagram"?"Instagram":"Messenger")+" 有 "+count+" 則未讀通知",ToolTipIcon.None);
-            elapsed.Restart();
+            bool locked=Locked();
+            var words=TipNote.Words(notes,locked);
+            if(!ShowPicture(words,lastTip,locked))tray.ShowBalloonTip(5000,words[0],words[1],ToolTipIcon.None);
         }catch(InvalidOperationException){TipFailed(source);}catch(System.ComponentModel.Win32Exception){TipFailed(source);}
+    }
+    // NotifyIcon has no way to add a picture. This sends the same request for the same tray icon with
+    // one, so its shown, closed and clicked events still arrive. False means no tip was requested.
+    bool ShowPicture(string[] words,TipNote note,bool locked){
+        const BindingFlags inner=BindingFlags.Instance|BindingFlags.NonPublic;
+        var id=typeof(NotifyIcon).GetField("id",inner);var owner=typeof(NotifyIcon).GetField("window",inner);
+        var host=owner==null?null:owner.GetValue(tray) as NativeWindow;
+        if(id==null||host==null||host.Handle==IntPtr.Zero)return false;
+        var old=picture;
+        try{using(var image=TipPicture.Draw(note,locked,desktop))picture=image.GetHicon();}
+        catch(ExternalException){return false;}catch(ArgumentException){return false;}catch(OutOfMemoryException){return false;}
+        // NIF_INFO with NIIF_USER and NIIF_LARGE_ICON.
+        var data=new TrayData{size=Marshal.SizeOf(typeof(TrayData)),hwnd=host.Handle,id=(int)id.GetValue(tray),flags=16,
+            title=words[0],text=words[1],timeout=5000,look=4|32,picture=picture};
+        bool shown=Shell_NotifyIconW(1,ref data);
+        if(old!=IntPtr.Zero)DestroyIcon(old);
+        return shown;
     }
     void TipFailed(string source){
         currentTip=null;
-        if(source=="line")LineTipFailed++;else if(source=="instagram")InstagramTipFailed++;else MessengerTipFailed++;
-    }
-    internal void FlushPending(Func<string,int> unreadFor){
-        if(waitingTips.Count==0)return;
-        if(Foreground){waitingTips.Clear();return;}
-        if(currentTip!=null&&activeTip.ElapsedMilliseconds<14000)return;
-        var source=waitingTips.Dequeue();
-        Signal(source,unreadFor(source));LineTipChanged();
+        if(source=="line")LineTipFailed++;else if(source=="instagram")InstagramTipFailed++;else if(source=="messenger")MessengerTipFailed++;
     }
     static Icon DrawNumber(int count){
         string value=count>99?"99+":count.ToString();
@@ -174,6 +338,7 @@ sealed class Indicators : IDisposable {
     public void Dispose(){
         tray.Visible=false;tray.ContextMenuStrip.Dispose();tray.Dispose();
         if(number!=null)number.Dispose();
+        if(picture!=IntPtr.Zero)DestroyIcon(picture);
         if(taskbar!=null)Marshal.ReleaseComObject(taskbar);
     }
 }

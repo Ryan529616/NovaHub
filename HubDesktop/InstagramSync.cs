@@ -171,8 +171,9 @@ sealed partial class SocialNotifications {
                     if(live){
                         igAdded++;history.Received("instagram",e.at);
                         history.ApplyChoice(item,page.ViewerKey);
-                        if(!d.muted&&!item.muted&&item.ignored==null&&(arrivalKey==null||e.at>=arrivalAt)){
-                            arrivalKey=item.key;arrivalAt=e.at;pop=true;
+                        if(!d.muted&&!item.muted&&item.ignored==null){
+                            arrivals.Add(item.key);
+                            if(arrivalKey==null||e.at>=arrivalAt){arrivalKey=item.key;arrivalAt=e.at;pop=true;}
                         }
                     }
                 }

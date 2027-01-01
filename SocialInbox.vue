@@ -643,7 +643,7 @@ function receive({data}){
   const mode=props.deskPrefs?.focus
   if(mode){
     if(mode==='quiet'||!props.deskPrefs.stars?.includes(inboxId(next)))return
-    host?.postMessage('hub-daily:priority')
+    host?.postMessage('hub-daily:priority:'+next.key)
   }
   pendingKey=next.key
   if(data.pop)surface(true)

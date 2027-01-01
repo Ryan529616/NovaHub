@@ -108,7 +108,10 @@ sealed partial class Desktop {
             if(returnTray&&!mini&&!privacy&&signIn==null)Hide();
             returnTray=false;return;
         }
-        if(value=="priority"&&quiet&&!privacy&&!indicators.Foreground){indicators.Priority();return;}
+        if(value.StartsWith("priority:",StringComparison.Ordinal)){
+            if(quiet&&!privacy&&!indicators.Foreground)indicators.Priority(value.Substring(9));
+            return;
+        }
         if(value=="due"&&!quiet&&!privacy&&!indicators.Foreground){indicators.Reminder();return;}
         if(!Visible||!loaded||!indicators.Foreground)return;
         if(value=="privacy"){Shield();return;}

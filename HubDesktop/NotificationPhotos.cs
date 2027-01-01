@@ -10,27 +10,32 @@ using System.Web.Script.Serialization;
 // Optional artwork from this computer. Keep it out of the distributed site
 // and the guest page. Backgrounds do not count as decoded sender photos.
 static class SocialBadges {
+    // The PNG of one site, or nothing when it is absent or unusable.
+    internal static byte[] Read(string desktop,string site){
+        var path=Path.Combine(desktop,"badges",site+".png");
+        try{
+            if(!File.Exists(path)||new FileInfo(path).Length>65536)return null;
+            var bytes=File.ReadAllBytes(path);
+            using(var input=new MemoryStream(bytes))
+            using(var icon=Image.FromStream(input,false,true))
+                return icon.RawFormat.Guid==System.Drawing.Imaging.ImageFormat.Png.Guid&&
+                    icon.Width==icon.Height&&icon.Width>=16&&icon.Width<=256?bytes:null;
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
+         catch(OutOfMemoryException){} // GDI+ also uses this for invalid images.
+        return null;
+    }
     internal static string Styles(string desktop){
         var css=new StringBuilder();
         foreach(string site in SocialNotifications.Sources){
-            var path=Path.Combine(desktop,"badges",site+".png");
-            try{
-                if(!File.Exists(path)||new FileInfo(path).Length>65536)continue;
-                var bytes=File.ReadAllBytes(path);
-                using(var input=new MemoryStream(bytes))
-                using(var icon=Image.FromStream(input,false,true)){
-                    if(icon.RawFormat.Guid!=System.Drawing.Imaging.ImageFormat.Png.Guid||
-                       icon.Width!=icon.Height||icon.Width<16||icon.Width>256)continue;
-                }
-                string badge=".sender."+site+">i";
-                css.Append(badge).Append("{width:16px;height:16px;right:-2px;bottom:-1px;border:0;border-radius:")
-                    .Append(site=="messenger"?"50%":"28%")
-                    .Append(";background:var(--paper);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}")
-                    .Append(badge).Append(">svg{display:none}")
-                    .Append(badge).Append("::after{content:'';position:absolute;inset:0;background:center/contain no-repeat url(data:image/png;base64,")
-                    .Append(Convert.ToBase64String(bytes)).Append(")}");
-            }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
-             catch(OutOfMemoryException){} // GDI+ also uses this for invalid images.
+            var bytes=Read(desktop,site);
+            if(bytes==null)continue;
+            string badge=".sender."+site+">i";
+            css.Append(badge).Append("{width:16px;height:16px;right:-2px;bottom:-1px;border:0;border-radius:")
+                .Append(site=="messenger"?"50%":"28%")
+                .Append(";background:var(--paper);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}")
+                .Append(badge).Append(">svg{display:none}")
+                .Append(badge).Append("::after{content:'';position:absolute;inset:0;background:center/contain no-repeat url(data:image/png;base64,")
+                .Append(Convert.ToBase64String(bytes)).Append(")}");
         }
         return css.ToString();
     }

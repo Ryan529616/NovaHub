@@ -373,8 +373,8 @@ static class SocialNotificationsTest {
             "remind:"+m.key+":-1","remind:"+m.key+":253402300800000","remind:"+m.key+":1:2",
             "remind:"+m.key+": 1","remind:"+m.key+":1\0","remind:"+m.key+":x"})Check(!feed.Command(bad));
         var second=make("messenger",2);second.key="inbox-"+Guid.NewGuid().ToString("N");
-        Check(!live(second)&&feed.Unread==2&&feed.UnreadFor("messenger")==2&&feed.AudibleUnreadFor("messenger")==0);
-        Check(feed.NewMessengerAlertCount()==0&&feed.NewestUnread("messenger")==null);
+        Check(!live(second)&&feed.Unread==2&&feed.UnreadFor("messenger")==2);
+        Check(feed.NewAlerts("messenger").Length==0&&feed.Note(second.key)==null);
         var socialJson=new JavaScriptSerializer().Serialize(feed.Packet(true,true));
         Check(socialJson.Contains("\"arrival\":null")&&socialJson.Contains("\"pop\":false")&&!socialJson.Contains(id));
         Check(live(make("threads",3))&&!Notices(feed).Single(x=>x.source=="threads").muted);
@@ -382,7 +382,7 @@ static class SocialNotificationsTest {
         other.key="inbox-"+Guid.NewGuid().ToString("N");
         var later=make("messenger",5);later.key="inbox-"+Guid.NewGuid().ToString("N");
         var mixed=new SocialNotifications.Snapshot();mixed.items.Add(later);mixed.items.Add(other);
-        Check(feed.Apply(mixed)&&feed.NewMessengerAlertCount()==1&&feed.Unread==5&&feed.NewestUnread("messenger")==other.key);
+        Check(feed.Apply(mixed)&&feed.NewAlerts("messenger").SequenceEqual(new[]{other.key})&&feed.Unread==5&&feed.Note(other.key).text=="fixture 4");
         Check(new JavaScriptSerializer().Serialize(feed.Packet(true,true)).Contains("\"arrival\":\""+other.key+"\""));
         feed=new SocialNotifications(folder);
         Check(Notices(feed).Count(x=>x.pinned&&x.muted&&x.remindAt==when)==3&&feed.Unread==5);
@@ -601,13 +601,13 @@ static class SocialNotificationsTest {
         Check(feed.Destination(at("instagram").key).address=="https://www.instagram.com/direct/t/7890001/");
         var line=feed.Destination(at("line").key);
         Check(line.address==null&&line.thread==NotificationHistory.Key(new InboxRow{id="D"}));
-        Check(feed.Destination("inbox-"+new string('0',32))==null&&feed.NewestUnread("messenger")==fb.key);
+        Check(feed.Destination("inbox-"+new string('0',32))==null&&feed.Note(fb.key)!=null);
         // Neither the page packet nor the diagnostics may carry an id or an address.
         var j=new JavaScriptSerializer();
         string sent=j.Serialize(feed.Packet(false))+j.Serialize(feed.Diagnostics());
         Check(!sent.Contains("7890001")&&!sent.Contains("/t/")&&!sent.Contains("facebook.com"));
         feed.Opened(fb,"failed");Check(feed.UnreadFor("messenger")==1);
-        feed.Opened(fb,"opened");Check(feed.UnreadFor("messenger")==0&&feed.NewestUnread("messenger")==null);
+        feed.Opened(fb,"opened");Check(feed.UnreadFor("messenger")==0&&feed.Note(fb.key)==null);
         foreach(string bad in new[]{"/messages/t/1/../../x","//evil.invalid/1","/messages/t/1?u=2","/messages/t/1\n","javascript:1","/direct/t/5"})
             SocialLinks.Remember("messenger","bad",bad);
         Check(!SocialLinks.Known("messenger","bad")&&SocialLinks.Address("messenger","bad")=="https://www.facebook.com/messages/");
@@ -1033,7 +1033,7 @@ static class SocialNotificationsTest {
         for(int i=0;i<3;i++){
             var page=prepare(true);page.rows[0].preview="2則新訊息";
             feed.Accept("instagram",page,changes,receive);
-            if(i==0)Check(feed.NewInstagramAlertCount()==2);
+            if(i==0)Check(feed.NewAlerts("instagram").Length==2);
         }
         Check(feed.Count==4&&feed.Unread==2&&trips==1);
         Check(Notices(feed).Count(x=>x.unread&&x.igBody=="OK")==2);
@@ -1081,7 +1081,7 @@ static class SocialNotificationsTest {
         messages[0].latest=false;
         messages.Insert(0,new InstagramEdge{uid="quiet-3",at=t+2000,text="quiet",latest=true});
         feed.Accept("instagram",prepare(true),new InboxChanges(),receive);
-        Check(trips==1&&feed.NewInstagramAlertCount()==0&&feed.Unread==2&&Notices(feed).All(i=>i.muted));
+        Check(trips==1&&feed.NewAlerts("instagram").Length==0&&feed.Unread==2&&Notices(feed).All(i=>i.muted));
         Console.WriteLine("PASS IG inbox-only 24h, silent restore, ID replay, two identical live texts, tray count, push pairing, owner/group/rules/pause");
     }
     static void CheckInstagramTargets(string folder){
@@ -1529,13 +1529,14 @@ static class SocialNotificationsTest {
         page.rows.Add(first);sample();sample();
         page.rows[0]=ev("A",0);page.messengerEvents=new List<InboxRow>{ev("A",1),ev("B",2),ev("A",3)};
         sample();
-        Check(feed.Unread==3&&feed.Count==3&&feed.NewMessengerAlertCount()==3&&feed.NewLineAlertCount()==0&&pops==1);
+        Check(feed.Unread==3&&feed.Count==3&&feed.NewAlerts("line").Length==0&&pops==1&&
+            feed.NewAlerts("messenger").Select(k=>feed.Note(k).text).SequenceEqual(new[]{"A","B","A"}));
         var items=Notices(feed);
         Check(items.Select(x=>x.messengerOrder).SequenceEqual(new long[]{3,2,1})&&items.Count(x=>x.preview=="A")==2);
         sample();Check(feed.Unread==3&&pops==1);
         page.messengerEvents.Clear();sample();sample();
         feed=new SocialNotifications(folder);changes=new InboxChanges();sample();sample();
-        Check(feed.Count==3&&feed.Unread==3&&pops==1&&feed.NewMessengerAlertCount()==0);
+        Check(feed.Count==3&&feed.Unread==3&&pops==1&&feed.NewAlerts("messenger").Length==0);
         var toast=new SocialNotifications.Snapshot();
         toast.items.Add(SocialNotifications.Item("messenger",84,DateTimeOffset.UtcNow,new[]{"Peer","A"}));
         Check(!feed.Apply(toast)&&feed.Count==3);
@@ -1554,12 +1555,12 @@ static class SocialNotificationsTest {
         Check(feed.Command("mute:"+items[0].key));
         page.rows[0]=ev("quiet",0);
         page.messengerEvents=new List<InboxRow>{ev("quiet",10)};sample();
-        Check(feed.Unread==1&&feed.NewMessengerAlertCount()==0&&pops==1&&Notices(feed).All(x=>x.muted));
+        Check(feed.Unread==1&&feed.NewAlerts("messenger").Length==0&&pops==1&&Notices(feed).All(x=>x.muted));
         Check(feed.Command("mute:"+items[0].key)&&feed.Command("read:"+Notices(feed).Single(n=>n.preview=="quiet").key));
         page.rows[0].unread=false;page.rows[0].incoming=false;
         Check(feed.Command("rule:ignore:"+Notices(feed)[0].key));
         page.messengerEvents=new List<InboxRow>{ev("ignored",11)};sample();
-        Check(!Notices(feed).Any(x=>x.preview=="ignored")&&feed.NewMessengerAlertCount()==0);
+        Check(!Notices(feed).Any(x=>x.preview=="ignored")&&feed.NewAlerts("messenger").Length==0);
         Console.WriteLine("PASS Messenger rapid A/B/A, same-tick ordering, one tray signal, restart, cross-source pairing, silent reads and exclusions");
         var history=new NotificationHistory(folder);
         var previous=new SocialItem{key="inbox-"+Guid.NewGuid().ToString("N"),source="messenger",title="Peer",threadKey=NotificationHistory.Key(first),
@@ -1917,6 +1918,135 @@ static class SocialNotificationsTest {
         Directory.Delete(folder,true);
         Console.WriteLine("PASS an unreadable Messenger account id holds the list back and retries, a different one still blocks");
     }
+    static void CheckTipPictures(string folder){
+        string photo;
+        using(var image=new Bitmap(96,64))using(var g=Graphics.FromImage(image))using(var output=new MemoryStream()){
+            // The sides of a wide photo are cut off.
+            g.Clear(Color.Red);g.FillRectangle(Brushes.Blue,16,0,64,64);
+            image.Save(output,ImageFormat.Jpeg);photo="data:image/jpeg;base64,"+Convert.ToBase64String(output.ToArray());
+        }
+        var badges=Directory.CreateDirectory(Path.Combine(folder,"badges")).FullName;
+        using(var art=new Bitmap(64,64))using(var g=Graphics.FromImage(art)){g.Clear(Color.Lime);art.Save(Path.Combine(badges,"line.png"),ImageFormat.Png);}
+        Func<Color,Color,bool> near=(a,b)=>Math.Abs(a.R-b.R)<12&&Math.Abs(a.G-b.G)<12&&Math.Abs(a.B-b.B)<12&&a.A>240;
+        Action<string,string,bool,Color,Color> draw=(source,data,locked,middle,corner)=>{
+            using(var b=TipPicture.Draw(new TipNote{key="k",source=source,name="A",text="B",photo=data},locked,folder)){
+                Check(b.Width==b.Height&&near(b.GetPixel(40,72),middle)&&near(b.GetPixel(118,138),corner));
+            }
+        };
+        var green=Color.FromArgb(6,134,68);
+        draw("line",photo,false,Color.Blue,Color.Lime);
+        using(var b=TipPicture.Draw(new TipNote{source="line",photo=photo},false,folder)){
+            // Round photo, and a clear ring around the icon.
+            Check(b.GetPixel(2,2).A==0&&b.GetPixel(141,2).A==0&&b.GetPixel(83,112).A==0&&near(b.GetPixel(5,72),Color.Blue));
+        }
+        // No photo, an unusable one or a locked screen leaves only the app's icon.
+        foreach(var bad in new[]{null,"","data:image/jpeg;base64,AAAA","data:image/jpeg;base64,!","https://example.test/a.jpg"})
+            draw("line",bad,false,Color.Lime,Color.Lime);
+        draw("line",photo,true,Color.Lime,Color.Lime);
+        // Without artwork on this computer the mark is drawn.
+        File.Delete(Path.Combine(badges,"line.png"));
+        using(var b=TipPicture.Draw(new TipNote{source="line"},false,folder))Check(near(b.GetPixel(20,72),green)&&b.GetPixel(2,2).A==0);
+        foreach(var source in SocialNotifications.Sources)using(var b=TipPicture.Draw(new TipNote{source=source,photo=photo},false,folder))
+            Check(near(b.GetPixel(40,72),Color.Blue)&&b.GetPixel(115,90).A>240);
+        Directory.Delete(badges,true);
+        Console.WriteLine("PASS tips show the sender's photo with the app's icon, or only the icon when there is no photo or the screen is locked");
+    }
+    static void CheckTips(string folder){
+        Func<string,string,string,TipNote> note=(key,name,text)=>new TipNote{key=key,source=key.StartsWith("l")?"line":"instagram",name=name,text=text};
+        var one=TipNote.Words(new[]{note("i1","王小明","晚上\n要吃什麼？")},false);
+        Check(one.SequenceEqual(new[]{"Instagram · 王小明","晚上 要吃什麼？"}));
+        var two=new[]{note("l1","阿華","first"),note("l2","研究室群組","second")};
+        Check(TipNote.Words(two,false).SequenceEqual(new[]{"LINE · 研究室群組","second\n另有 1 則新訊息"}));
+        // Names and text stay off the lock screen.
+        Check(TipNote.Words(two,true).SequenceEqual(new[]{"NovaHub","LINE 有 2 則新訊息"}));
+        Check(TipNote.Words(new[]{note("i1","","")},false).SequenceEqual(new[]{"Instagram","傳來新訊息"}));
+        var full=TipNote.Words(Enumerable.Repeat(note("i1",new string('名',300),new string('字',4000)),999).ToList(),false);
+        Check(full[0].Length<=63&&full[1].Length<=255&&full[1].EndsWith("另有 998 則新訊息"));
+        var known=new Dictionary<string,TipNote>();
+        foreach(var n in new[]{note("i1","A","1"),note("i2","B","2"),note("i3","C","3"),note("l1","D","4")})known[n.key]=n;
+        Func<string,TipNote> look=k=>known.ContainsKey(k)?known[k]:null;
+        var queue=new TipQueue();
+        Func<long,string> next=t=>String.Join(",",queue.Next(look,t).Select(n=>n.key));
+        queue.Add(new[]{"i1"});Check(next(0)=="i1"&&queue.Empty);
+        // Later ones from the same app wait together. Another app does not wait for them.
+        queue.Add(new[]{"i2"});queue.Add(new[]{"i2","i3"});queue.Add(new[]{"l1"});
+        Check(next(5000)=="l1"&&!queue.Empty&&next(11999)==""&&next(12000)=="i2,i3"&&queue.Empty);
+        // A message that was read while it waited never pops up.
+        queue.Add(new[]{"i1","i2"});known.Remove("i1");Check(next(30000)=="i2");
+        queue.Add(new[]{"i3"});known.Remove("i3");Check(next(60000)==""&&queue.Empty);
+        CheckTipPictures(folder);
+        string account=NotificationHistory.InstagramAccount("1234567");
+        var feed=new SocialNotifications(folder);
+        var batch=new SocialNotifications.Snapshot();
+        var push=SocialNotifications.Item("instagram",5,DateTimeOffset.UtcNow.AddSeconds(1),new[]{"Instagram","明天見"});
+        push.igRoute=true;push.igRecipient=account;push.threadKey=NotificationHistory.Key(new InboxRow{id="/direct/t/123456"});push.avatar="photo";
+        batch.items.Add(push);feed.Apply(batch);
+        Check(feed.Note(push.key).name==""||feed.Note(push.key).name.StartsWith("IG 私訊"));
+        Check(feed.Command("ig:0:"+push.key+":小美")&&feed.Note(push.key).name=="小美"&&feed.Note(push.key).text=="明天見"&&feed.Note(push.key).photo=="photo");
+        Check(feed.Command("read:"+push.key)&&feed.Note(push.key)==null&&feed.Note("missing")==null);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS tips name the app, the sender and the message, combine bursts, drop read messages and keep the lock screen private");
+    }
+    static void CheckReadOnPlatform(string folder){
+        long t=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string me=NotificationHistory.Viewer("messenger","12345678");
+        var feed=new SocialNotifications(folder);
+        feed.baseline-=TimeSpan.FromMinutes(1).Ticks;
+        var changes=new InboxChanges();
+        InboxPage page=null;
+        // What the list shows at a given second, without waiting for it.
+        Func<int,bool,InboxRow[],bool> see=(second,sync,list)=>{
+            page=List(me,list);changes.Observe(page.rows,null,null,null,t+second*1000);
+            return sync&&feed.ReadOnPlatform("messenger",page,t+second*1000);
+        };
+        Func<string,string,InboxRow> read=(id,text)=>{var r=Unread(id,text,0);r.unread=false;return r;};
+        Action<int,string,string> deliver=(second,id,text)=>{
+            var batch=new SocialNotifications.Snapshot();
+            var item=SocialNotifications.Item("messenger",(uint)(second+500),DateTimeOffset.FromUnixTimeMilliseconds(t+second*1000),new[]{"Friend "+id,text});
+            item.threadKey=NotificationHistory.Key(Unread(id,text));
+            batch.items.Add(item);feed.Apply(batch);
+        };
+        deliver(0,"1","one");deliver(1,"2","two");
+        Check(feed.Unread==2);
+        for(int s=2;s<=20;s+=3)Check(!see(s,true,new[]{Unread("1","one"),Unread("2","two")}));
+        // Read on the phone. The other conversation stays unread.
+        Check(!see(23,true,new[]{read("1","one"),Unread("2","two")})&&!see(30,true,new[]{read("1","one"),Unread("2","two")}));
+        Check(see(33,true,new[]{read("1","one"),Unread("2","two")})&&feed.Unread==1&&Notices(feed).Single(x=>x.unread).preview=="two");
+        // A list that has not caught up with a new message is not a read receipt.
+        deliver(40,"1","new");
+        for(int s=42;s<=90;s+=6)Check(!see(s,true,new[]{read("1","one"),Unread("2","two")}));
+        // It catches up, and the unread badge follows a moment later.
+        Check(!see(93,true,new[]{read("1","new")})&&!see(96,true,new[]{Unread("1","new")})&&feed.Unread==2);
+        // A status line over an unread chat is no receipt either.
+        Func<InboxRow> typing=()=>{var r=read("1","正在輸入");r.marked=true;return r;};
+        for(int s=99;s<=180;s+=9)Check(!see(s,true,new[]{typing()}));
+        // Read at once, before the list ever showed a badge.
+        Check(!see(183,true,new[]{read("1","new")})&&see(195,true,new[]{read("1","new")})&&feed.Unread==1);
+        // After a gap the list has to settle again. Ambiguous rows say nothing.
+        Check(!see(400,true,new[]{read("2","two")})&&!see(405,true,new[]{read("2","two")}));
+        for(int s=408;s<=430;s+=6)Check(!see(s,true,new[]{read("2","two"),read("2","two")}));
+        Check(!see(433,true,new[]{read("2","two")})&&see(444,true,new[]{read("2","two")})&&feed.Unread==0);
+        // The regular poll applies it and tells the page, without an alert. It holds after a restart.
+        feed=new SocialNotifications(Path.Combine(folder,"poll"));changes=new InboxChanges();feed.readDelay=0;
+        int packets=0;
+        Action<InboxRow> poll=r=>feed.Accept("messenger",List(me,r),changes,pop=>{Check(!pop);packets++;});
+        poll(Unread("1","one"));poll(Unread("1","one"));Check(feed.Unread==1);
+        packets=0;poll(read("1","one"));Check(feed.Unread==0&&packets==1);
+        Check(new SocialNotifications(Path.Combine(folder,"poll")).Unread==0);
+        // Another Instagram account's list never touches this one's messages.
+        string a=NotificationHistory.InstagramAccount("1234567"),b=NotificationHistory.InstagramAccount("7654321");
+        var ig=new SocialNotifications(Path.Combine(folder,"ig"));
+        ig.baseline-=TimeSpan.FromMinutes(1).Ticks;
+        var push=SocialNotifications.Item("instagram",9,DateTimeOffset.FromUnixTimeMilliseconds(t),new[]{"Instagram","hi"});
+        push.igRoute=true;push.igRecipient=a;push.threadKey=NotificationHistory.Key(new InboxRow{id="/direct/t/123456"});
+        var pushed=new SocialNotifications.Snapshot();pushed.items.Add(push);ig.Apply(pushed);
+        Func<string,InboxPage> direct=viewer=>new InboxPage{state="ready",ViewerKey=viewer,rows=new List<InboxRow>{
+            new InboxRow{id="/direct/t/123456",title="Sam",preview="hi",ReadSince=t+1000}}};
+        Check(ig.Unread==1&&!ig.ReadOnPlatform("instagram",direct(b),t+90000)&&!ig.ReadOnPlatform("instagram",direct(null),t+90000));
+        Check(ig.ReadOnPlatform("instagram",direct(a),t+90000)&&ig.Unread==0);
+        Directory.Delete(folder,true);
+        Console.WriteLine("PASS a conversation read on its platform is read here, never from a lagging list, a status line, a gap or another account");
+    }
     static void CheckPausedChat(string folder){
         SocialSignIn.CheckLetGo();
         Check(Indicators.Tip(3,"ready",null)=="NovaHub · 3 則未讀與待處理");
@@ -2168,6 +2298,8 @@ static class SocialNotificationsTest {
             CheckGaps(Path.Combine(temp.FullName,"gaps"));
             CheckUnknownViewer(Path.Combine(temp.FullName,"viewer"));
             CheckPausedChat(Path.Combine(temp.FullName,"paused"));
+            CheckTips(Path.Combine(temp.FullName,"tips"));
+            CheckReadOnPlatform(Path.Combine(temp.FullName,"read-there"));
             CheckSettledSend(Path.Combine(temp.FullName,"settled"));
             CheckLowerCount(Path.Combine(temp.FullName,"lower"));
             CheckClockBack(Path.Combine(temp.FullName,"back"));
@@ -2283,7 +2415,7 @@ static class SocialNotificationsTest {
             next.Accept("line",page,tracker,pop=>alert=pop);
             next.Accept("line",page,tracker,pop=>alert=pop);
             Check(next.Count==1&&next.Unread==1&&!alert);
-            Check(next.NewLineAlertCount()==0);
+            Check(next.NewAlerts("line").Length==0);
             var replay=new SocialNotifications(temp.FullName);
             var restartTracker=new InboxChanges();
             replay.Accept("line",page,restartTracker,pop=>Check(!pop));
@@ -2303,11 +2435,11 @@ static class SocialNotificationsTest {
             Check(next.Count==1);
             next.Accept("line",page,tracker,pop=>alert=pop);
             Check(next.Unread==1&&alert);
-            Check(next.NewLineAlertCount()==1);
+            Check(next.NewAlerts("line").Select(k=>next.Note(k).name+next.Note(k).text).SequenceEqual(new[]{"友人"+incoming.preview}));
             var same=new SocialNotifications.Snapshot();
             same.items.Add(SocialNotifications.Item("line",9,DateTimeOffset.UtcNow,new[]{"友人",incoming.preview}));
             Check(!next.Apply(same)&&next.Count==2);
-            Check(next.NewLineAlertCount()==0);
+            Check(next.NewAlerts("line").Length==0);
             Console.WriteLine("PASS LINE inbox alert, no import or duplicate Windows notification alert");
             page.rows[0]=old;
             next.Accept("line",page,tracker,pop=>alert=pop);

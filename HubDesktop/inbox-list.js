@@ -267,7 +267,7 @@
       if(leaves&&second.childNodes.length===1&&second.firstChild?.nodeType===3)leaves.set(id,second.firstChild)
       rows.push({id,alt,title,group,business,timestamp,incoming,resolution:timestamp.startsWith('ago:')?step:0,
         withoutEmoji:plain&&plain!==text?Array.from(plain).slice(0,180).join(''):undefined,
-        preview:Array.from(text).slice(0,fb?512:180).join(''),unread:!!unread&&!own&&!activity,count:own||activity?0:count,image:image.length<=24000?image:''})
+        preview:Array.from(text).slice(0,fb?512:180).join(''),unread:!!unread&&!own&&!activity,marked:!!unread,count:own||activity?0:count,image:image.length<=24000?image:''})
     }
     return {rows,identities}
   }

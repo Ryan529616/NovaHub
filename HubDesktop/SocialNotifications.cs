@@ -541,20 +541,35 @@ sealed partial class SocialNotifications {
     }
     string arrivalKey;
     long arrivalAt;
+    // Everything new in the latest reading. arrivalKey is only the newest of them.
+    readonly HashSet<string> arrivals=new HashSet<string>();
     // A Windows toast already has its own system notification. Only ask the
-    // tray for a fallback on a new inbox-only delivery, never on imports.
-    internal int NewLineAlertCount(){return AlertCount("line");}
-    internal int NewMessengerAlertCount(){return AlertCount("messenger");}
-    internal int NewInstagramAlertCount(){return AlertCount("instagram");}
-    internal int AlertCount(string source){
-        if(arrivalKey==null||!arrivalKey.StartsWith("inbox-"))return 0;
-        if(!rows.Any(x=>x.key==arrivalKey&&x.source==source&&x.unread&&!x.muted&&!x.imported&&
+    // tray for a fallback on a new inbox-only delivery, never on imports. Oldest first.
+    internal string[] NewAlerts(string source){
+        return rows.Where(x=>arrivals.Contains(x.key)&&x.key.StartsWith("inbox-")&&x.source==source&&x.unread&&!x.muted&&!x.imported&&
                       (source!="messenger"&&source!="instagram"||x.threadKey!=null&&!x.group&&!x.business)&&
-                      !x.listOnly&&!x.paired&&x.ignored==null))return 0;
-        return AudibleUnreadFor(source);
+                      !x.listOnly&&!x.paired&&x.ignored==null).Select(x=>x.key).Reverse().ToArray();
     }
-    internal int AudibleUnreadFor(string source){
-        return rows.Count(x=>x.source==source&&x.unread&&!x.muted&&x.ignored==null);
+    // The same name and words the inbox shows, or nothing once the message was read, muted or ignored.
+    internal TipNote Note(string key){
+        var x=rows.Find(i=>i.key==key);
+        if(x==null||!x.unread||x.muted||x.ignored!=null)return null;
+        string name=x.source!="instagram"||x.threadKey==null?x.title:
+            history.InstagramName(x.threadKey)??history.InstagramDisplayName(x.threadKey)??x.title;
+        return new TipNote{key=key,source=x.source,name=PlatformLabel(x.source,name)?"":name,
+            text=x.lineBody??x.messengerBody??x.igBody??x.preview,photo=x.avatar};
+    }
+    internal long readDelay=10000;
+    // The platform's own list shows a conversation as read, so its messages were read there.
+    // That list can trail a delivery by a few seconds. Wait until it has settled, and give a
+    // message it may not have caught up with yet a full minute.
+    internal bool ReadOnPlatform(string source,InboxPage page,long now){
+        var read=page.rows.Where(r=>r.ReadSince>0&&r.ReadSince<=now-readDelay).ToLookup(NotificationHistory.Key,r=>r.ReadSince);
+        bool any=false;
+        foreach(var i in rows.Where(i=>i.source==source&&i.unread&&i.ignored==null&&i.threadKey!=null&&
+                (i.igRecipient==null||i.igRecipient==page.ViewerKey)))
+            if(read[i.threadKey].Any(since=>i.at<=since||i.at<=now-60000)){i.unread=false;any=true;}
+        return any;
     }
     internal int UnreadFor(string source){
         return rows.Count(x=>x.source==source&&x.unread&&x.ignored==null);
@@ -643,6 +658,7 @@ sealed partial class SocialNotifications {
         rows.Add(item);
         history.ApplyChoice(item,item.source=="instagram"?PreviewPhotos.InstagramOwner(rows):null);
         bool notify=item.unread&&!item.imported&&item.ignored==null&&!item.muted&&!(inbox&&since>0&&Announced(item,since));
+        if(notify)arrivals.Add(item.key);
         if(notify&&(arrivalKey==null||item.at>=arrivalAt)){arrivalKey=item.key;arrivalAt=item.at;}
         return notify;
     }
@@ -939,7 +955,7 @@ sealed partial class SocialNotifications {
             rows.Any(i=>i.source==source&&i.fbOwner!=null);
     }
     internal void Accept(string source,InboxPage page,InboxChanges changes,Action<bool> emit){
-        arrivalKey=null;
+        arrivalKey=null;arrivals.Clear();
         if(!Enabled(source))return;
         bool migrated=false;
         if(source=="instagram"&&page.state=="ready"&&page.rows!=null){
@@ -1130,6 +1146,7 @@ sealed partial class SocialNotifications {
                 }
             }
             if(source=="messenger"&&BindFacebook())dirty=changed=true;
+            if(ReadOnPlatform(source,page,now))dirty=changed=true;
             Trim();
             if(source=="line")changed|=UpdateLineCaptions(page.rows,now);
             if(source=="messenger"&&messengerTiming.Observe(page.rows,rows,now))dirty=changed=true;
@@ -1150,7 +1167,7 @@ sealed partial class SocialNotifications {
         if(changed)emit(pop);
     }
     internal bool Apply(Snapshot batch){
-        arrivalKey=null;
+        arrivalKey=null;arrivals.Clear();
         bool added=false;
         State=batch.state;
         if(State=="denied"){

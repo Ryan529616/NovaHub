@@ -66,10 +66,6 @@ sealed partial class SocialNotifications {
         return new Target{key=key,source=item.source,thread=item.threadKey,address=SocialLinks.Address(item.source,item.threadKey),
             exact=SocialLinks.Known(item.source,item.threadKey)};
     }
-    internal string NewestUnread(string source){
-        var item=rows.Where(x=>x.source==source&&x.unread&&!x.muted&&x.ignored==null&&!x.listOnly).OrderByDescending(x=>x.at).FirstOrDefault();
-        return item==null?null:item.key;
-    }
     string lastOpen;
     // The owner now has the conversation itself on screen, so the whole thread is read.
     // When only the inbox could be shown, the other lines of that thread stay unread.
