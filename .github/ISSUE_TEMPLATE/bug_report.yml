@@ -1,0 +1,66 @@
+name: Bug report / 回報問題
+description: Something in NovaHub does not work as expected. / NovaHub 有地方不正常。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Use made-up messages and names. Do not post real messages, contact photos, passwords, tokens, sign-in profiles or databases. Report security problems [privately](https://github.com/Ryan529616/NovaHub/security/advisories/new).
+
+        **這個頁面是公開的。** 請用虛構的訊息和名字，不要貼上真實訊息、聯絡人照片、密碼、權杖、登入目錄或資料庫。安全漏洞請[私下回報](https://github.com/Ryan529616/NovaHub/security/advisories/new)。
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened? / 發生了什麼事？
+      description: Also say what you expected. / 也請寫下你原本預期的結果。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it? / 怎麼重現？
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen? / 發生在哪裡？
+      multiple: true
+      options:
+        - LINE
+        - Instagram
+        - Messenger
+        - Threads
+        - AI chats / AI 聊天
+        - Nova Deck
+        - Extensions / 擴充功能
+        - Phone or guest access / 手機或訪客
+        - Install or update / 安裝或更新
+        - Something else / 其他
+    validations:
+      required: true
+  - type: input
+    id: novahub
+    attributes:
+      label: NovaHub version / NovaHub 版本
+      description: Right-click the tray icon. The number is beside 軟體更新. / 在右下角的圖示按右鍵，版本號在「軟體更新」旁邊。
+      placeholder: 0.8.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version / Windows 版本
+      description: Press Win+R and run winver. / 按 Win+R，輸入 winver。
+      placeholder: Windows 11 25H2
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sync diagnostics / 同步診斷
+      description: Optional, for missing or late messages. Open Settings → Sources & sync status → Sync diagnostics, preview the summary and paste it here. / 選填，適合訊息漏收或延遲的問題。打開「設定 → 通知來源與同步狀態 → 同步診斷」，預覽摘要後貼在這裡。
