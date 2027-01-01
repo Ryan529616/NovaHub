@@ -46,7 +46,7 @@ function hotkey(e){
       <button v-for="[tab,icon,label] in [['inbox',Inbox,tr('收件匣','Inbox')],['chat',MessagesSquare,tr('聊天室','Chat')],['settings',Settings2,tr('設定','Settings')]]"
         :key="tab" :data-demo-tab="tab" :aria-pressed="page===tab" @click="page=tab"><component :is="icon"/>{{label}}</button>
     </nav>
-    <div v-show="page==='inbox'" class="sample-inbox"><SocialInbox :key="run" ref="inbox" demo active @close="quit" @save-card="m=>desk?.show('saved',m)" @daily="t=>desk?.show(t)" :starred="desk?.starred"/></div>
+    <div v-show="page==='inbox'" class="sample-inbox"><SocialInbox :key="run" ref="inbox" demo active @close="quit" @save-card="m=>desk?.show('saved',m)" :starred="desk?.starred"/></div>
     <section v-show="page==='chat'" class="sample-chat">
       <div class="sample-title"><b>{{tr('週末單車計畫','Saturday ride')}}</b><span>{{tr('虛構對話，沒有連接 AI。你輸入的文字只在這裡顯示。','Sample chat. No AI is connected. Your text stays here.')}}</span></div>
       <div class="sample-log" ref="log">

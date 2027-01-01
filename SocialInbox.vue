@@ -4,7 +4,7 @@ import {english,tr} from './language'
 import {searchMessages,readingOrder,unpackPhoto} from './inboxSearch'
 import InboxMatch from './InboxMatch.vue'
 import SyncDetails from './SyncDetails.vue'
-import {ArrowDown,ArrowUp,ArrowDownToLine,Bookmark as DeskBookmark,Sunrise as DeskSunrise} from 'lucide-vue-next'
+import {ArrowDown,ArrowUp,ArrowDownToLine,Bookmark as DeskBookmark} from 'lucide-vue-next'
 import {localThreads,combineHistory,deliveryLabel,originalKey} from './extensionInbox'
 import DataManager from './DataManager.vue'
 import SocialAssist from './SocialAssist.vue'
@@ -51,7 +51,7 @@ const actionTitle=item=>english.value?(item.ignored?'Keep':item.explicitKeep?'Re
 function setRule(item){
   command('rule:'+(item.ignored?'keep':item.explicitKeep?'auto':'ignore')+':'+item.key)
 }
-const emit=defineEmits(['save-card','daily','toggle','summary','tasks','feedback','show','close','due','prepare','demo','return-settings','people','archive','open-web','excerpt'])
+const emit=defineEmits(['save-card','toggle','summary','tasks','feedback','show','close','due','prepare','demo','return-settings','people','archive','open-web','excerpt'])
 const counts=computed(()=>Object.fromEntries(Object.keys(apps).map(id=>[id,rows.value.filter(x=>x.source===id&&x.unread).length])))
 const online=ref(navigator.onLine!==false)
 const health=computed(()=>Object.fromEntries(Object.keys(apps).map(id=>[id,
@@ -787,8 +787,7 @@ onUnmounted(()=>{
           <div class="desk-head">
             <button class="icon leave-inbox" :title="tr('回到原本的工作','Return to workspace')" :aria-label="tr('返回工作區','Back to workspace')" @click="emit('close')"><ChevronLeft/></button>
             <h2 class="inbox-brand"><span>NovaHub</span><small>{{tab==='drafts'?tr('回覆草稿','Reply drafts'):tr('社群收件匣','Social inbox')}}</small></h2>
-            <button class="icon desk-catch" :title="tr('離開期間','Catch up')" @click="emit('daily','catch')"><DeskSunrise/></button>
-            <button class="icon assist-list" :title="tr('選取通知，準備 AI 草稿','Select messages for an AI draft')" :aria-label="tr('整理來訊','Prepare a digest')" :disabled="ignoredView||!groups.length||searching&&!hits.some(h=>!h.caption&&!h.item.localEvent)" @click="startAssist('list')"><Sparkles/></button>
+            <button class="icon mark-all" :disabled="!['all','unread'].includes(tab)||!unreadCount||!!query.trim()" :title="readLabel" :aria-label="readLabel" @click="markList"><CheckCheck/></button>
             <button v-if="!demo" class="icon" :aria-label="tr('通知來源','Sources')" :title="tr('通知來源','Sources')" @click="showSettings"><Settings2/></button>
           </div>
           <div v-if="starred?.length&&!query" class="d-favorites">
@@ -870,11 +869,10 @@ onUnmounted(()=>{
             <button class="more-hits" v-if="searching&&hitLimit<hits.length" @click="hitLimit+=50">{{tr('顯示更多結果','Show more results')}}</button>
           </div>
           <div class="inbox-bottom">
-            <button :disabled="!['all','unread'].includes(tab)||!unreadCount||!!query.trim()" :title="readLabel" @click="markList"><CheckCheck/>{{tr('全部標為已讀','Mark all read')}}</button>
+            <button class="assist-list" :title="tr('選取通知，準備 AI 草稿','Select messages for an AI draft')" :disabled="ignoredView||!groups.length||searching&&!hits.some(h=>!h.caption&&!h.item.localEvent)" @click="startAssist('list')"><Sparkles/>{{tr('挑選來訊','Select messages')}}</button>
             <button v-if="drafted.size||tab==='drafts'" class="draft-filter" :aria-pressed="tab==='drafts'" @click="setTab(tab==='drafts'?'all':'drafts')"><CornerUpLeft/>{{tr('草稿','Drafts')}} {{drafted.size}}</button>
             <button v-if="archiveSites.length" class="import-history" @click="emit('archive',archiveSites.includes(selected)?selected:'')">{{tr('匯入','Import')}}</button>
             <button v-if="!demo" @click="emit('tasks')"><ListChecks/>{{tr('待處理','Tasks')}} <b v-if="tasks">{{tasks}}</b><ChevronRight/></button>
-            <button v-else class="demo-assist" :disabled="ignoredView||!groups.length||searching&&!hits.some(h=>!h.caption&&!h.item.localEvent)" @click="startAssist('list')"><Sparkles/>{{tr('挑選來訊','Select messages')}}</button>
           </div>
         </section>
         <section class="reader-column" :aria-label="tr('來訊預覽','Message preview')">
@@ -1069,7 +1067,7 @@ onUnmounted(()=>{
 .inbox-column .desk-head{padding-block:18px 14px}
 .inbox-column .conversation-row .sender{box-shadow:0 1px 4px #18204212}
 .inbox-column .inbox-entry.chosen{box-shadow:inset 3px 0 var(--blue)}
-.desk-head .assist-list,.thread-tools .on{color:var(--blue)}
+.desk-head .mark-all:not(:disabled),.thread-tools .on{color:var(--blue)}
 .current-line{display:grid;gap:4px;border-left:3px solid var(--desk-ink);padding:8px 13px;margin:5px 0 14px;background:var(--input);border-radius:0 11px 11px 0;overflow-wrap:anywhere}
 .current-line small{font-size:12px;color:var(--muted)}
 .reader-heading{padding:17px var(--space) 10px;gap:13px;outline:none}
