@@ -2424,8 +2424,20 @@ static class SocialNotificationsTest {
             Check(InstallResult.Unseen(updates)==null);
         }
         File.WriteAllText(last,"{");Check(InstallResult.Unseen(updates)==null);
+        // Only an update the owner asked for gets a tip, only right after it, and the menu still shows it once.
+        var now=DateTime.UtcNow;
+        Action<bool,DateTime> result=(asked,time)=>File.WriteAllText(last,new JavaScriptSerializer().Serialize(new{from="0.2.0",to="0.3.0",state="installed",asked,at=time.ToString("o")}));
+        result(false,now);Check(InstallResult.Requested(updates,now)==null);
+        result(true,now.AddMinutes(-20));Check(InstallResult.Requested(updates,now)==null);
+        result(true,now.AddSeconds(-20));Check(InstallResult.Requested(updates,now)=="已從 0.2.0 更新到 0.3.0");
+        Check(InstallResult.Requested(updates,now)==null&&InstallResult.Unseen(updates)!=null);
+        result(true,now.AddSeconds(-10));Check(InstallResult.Unseen(updates)!=null&&InstallResult.Requested(updates,now)==null);
+        var nothing=new System.Collections.Generic.List<string>();
+        var site=new System.Collections.Generic.List<string>{"側欄還開著網站"};
+        Check(DesktopUpdates.Question("0.9.0",true,nothing).StartsWith("有新版 0.9.0，要立即更新嗎？")&&!DesktopUpdates.Question("0.9.0",true,nothing).Contains("中斷"));
+        Check(DesktopUpdates.Question("0.9.0",true,site).Contains("・側欄還開著網站")&&DesktopUpdates.Question("0.9.0",false,site).EndsWith("仍要更新到 0.9.0 並重新開啟嗎？"));
         Directory.Delete(folder,true);
-        Console.WriteLine("PASS rollback covers bundled extensions and no other files, waits out a locked file, never starts two Hubs, and reports once");
+        Console.WriteLine("PASS rollback covers bundled extensions and no other files, waits out a locked file, never starts two Hubs, and reports once, with a tip only when asked");
     }
     [STAThread]
     public static void Main(string[] args){

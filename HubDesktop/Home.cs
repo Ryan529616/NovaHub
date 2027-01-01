@@ -115,13 +115,14 @@ sealed class Service : IDisposable {
     volatile TaskCompletionSource<string> answer;
     bool handoff;
     internal int Pid {get{return Running?child.Id:0;}}
-    internal async Task<bool> Reserve(string ticket){
+    // now: the owner asked, so the service need not have been quiet for a minute.
+    internal async Task<bool> Reserve(string ticket,bool now=false){
         if(!Running||answer!=null)return false;
         var process=child;
         var result=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         answer=result;
         try{
-            process.StandardInput.WriteLine("reserve:"+ticket);
+            process.StandardInput.WriteLine((now?"now:":"reserve:")+ticket);
             if(await Task.WhenAny(result.Task,Task.Delay(3500))!=result.Task)return false;
             return process==child&&Running&&result.Task.Result=="reserved:"+ticket;
         }finally{answer=null;}

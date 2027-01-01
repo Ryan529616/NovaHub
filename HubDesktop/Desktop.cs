@@ -192,7 +192,8 @@ sealed partial class Desktop : Form {
         SystemColorsChanged+=delegate{ApplyFrame(darkFrame);};
         indicators=new Indicators(this,ShowHub,Retry,ExitUI,OpenTip,social.Note,Data);
 #if !FIXTURE
-        updates=new DesktopUpdates(indicators.Menu,service,CanUpdate,PageIdle,ExitUI,Record);
+        updates=new DesktopUpdates(this,indicators.Menu,service,CanUpdate,PageIdle,CanAsk,Unfinished,indicators.Tell,ExitUI,Record);
+        Activated+=delegate{updates.Opened();};
         VisibleChanged+=delegate{updates.VisibilityChanged();};
 #endif
         indicators.LineTipChanged+=Record;
@@ -230,11 +231,36 @@ sealed partial class Desktop : Form {
         return !closing&&!connecting&&loaded&&status=="ready"&&!Visible&&!IsWindowVisible(Handle)&&
             service.Running&&signIn==null&&(personal==null||!personal.Holding)&&!readingLine&&forgetting.Count==0&&web!=null&&Local(web.Source);
     }
-    async Task<bool> PageIdle(){
-        if(!CanUpdate())return false;
+    // One yes-or-no question to Hub's own page. No answer in time is a no.
+    async Task<bool> PageSays(string condition){
         var view=web;
-        var query=view.ExecuteScriptAsync("window===top && window.agentHubUpdateIdle?.()===true");
-        return await Task.WhenAny(query,Task.Delay(4000))==query&&await query=="true"&&view==web&&CanUpdate();
+        var query=view.ExecuteScriptAsync("window===top && "+condition);
+        return await Task.WhenAny(query,Task.Delay(4000))==query&&await query=="true"&&view==web;
+    }
+    async Task<bool> PageIdle(){return CanUpdate()&&await PageSays("window.agentHubUpdateIdle?.()===true")&&CanUpdate();}
+    // A question may only open over Hub itself, while the owner looks at it and is not writing anything.
+    bool Looking(){
+#if UPDATE_TEST
+        if(File.Exists(Path.Combine(AppHome.Root,"looking")))return true;
+#endif
+        return indicators.Foreground;
+    }
+    async Task<bool> CanAsk(){
+        if(closing||!loaded||privacy||mini||signIn!=null||web==null||!Local(web.Source)||!Looking())return false;
+        // A saved draft elsewhere is no obstacle. With a website open beside Hub, the keyboard may be over there.
+        return await PageSays("window.agentHubUnsaved?.()===false && !document.activeElement?.value"+
+            (personal!=null&&personal.Holding?" && document.hasFocus()":""))&&Looking();
+    }
+    // What closing Hub now would cut off, in the owner's words. Null while it cannot close at all.
+    async Task<List<string>> Unfinished(){
+        // These end by themselves within seconds.
+        for(int i=0;i<16&&!closing&&(connecting||readingLine||forgetting.Count!=0);i++)await Task.Delay(500);
+        if(closing||connecting||readingLine||forgetting.Count!=0)return null;
+        var found=new List<string>();
+        if(signIn!=null)found.Add("登入或官方對話視窗還開著");
+        if(personal!=null&&personal.Holding)found.Add("側欄還開著網站");
+        if(loaded&&web!=null&&Local(web.Source)&&!await PageSays("window.agentHubUnsaved?.()===false"))found.Add("還有沒送出的內容或開著的視窗");
+        return closing?null:found;
     }
     long nextPulse;
     void ReportListChecks(){

@@ -49,6 +49,20 @@ def test_gate_denies_busy_owners(gate):
     assert not gate.held
 
 
+def test_an_update_the_owner_asked_for_skips_only_the_quiet_minute(gate):
+    gate.last_busy = time.monotonic()
+    gate.control("reserve:"+KEY)
+    assert not gate.held
+    gate.hub.uploads.active.add("upload")
+    gate.control("now:"+KEY)
+    assert not gate.held
+    gate.hub.uploads.active.clear()
+    gate.control("now:"+KEY)
+    assert gate.held
+    gate.control("cancel:"+KEY)
+    assert not gate.held
+
+
 def test_gate_blocks_open_turns_and_deliveries(gate):
     db = gate.hub.db
     db.execute("""INSERT INTO messages(id,room,author,body,mode,ts,shown)

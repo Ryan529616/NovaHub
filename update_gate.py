@@ -80,7 +80,7 @@ class UpdateGate:
             self.last_busy = time.monotonic()
 
     def control(self, line):
-        if not re.fullmatch(r"(reserve|cancel):[0-9a-f]{32}", line):
+        if not re.fullmatch(r"(reserve|now|cancel):[0-9a-f]{32}", line):
             return
         verb, key = line.split(":")
         if verb == "cancel":
@@ -90,7 +90,8 @@ class UpdateGate:
         granted = False
         try:
             # No await between checking work and closing admission to new requests.
-            if not self.held and not self.busy() and time.monotonic()-self.last_busy >= 60:
+            # An update the owner asked for does not wait for a quiet minute, only for work to end.
+            if not self.held and not self.busy() and (verb == "now" or time.monotonic()-self.last_busy >= 60):
                 self.ticket, self.until = key, time.monotonic()+25
                 granted = True
         except Exception:

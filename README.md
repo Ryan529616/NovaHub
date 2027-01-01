@@ -77,9 +77,11 @@ Change language, appearance and sounds in **Settings → General**. Some advance
 
 Versions through v0.7.0 need a one-time manual upgrade, because the repository and installer have new names. Save your work, exit from the tray and run `NovaHub-0.8.1-setup.exe` in the same location. Do not uninstall first. Your sign-ins, settings and data stay in place.
 
-In v0.7.1 or later, right-click the Windows tray icon and open **軟體更新**. Select **立即檢查更新** for a one-time check or **閒置時自動更新** to opt in. When enabled, NovaHub checks GitHub on startup and every six hours. Installation waits for two minutes in the tray and an idle service. Jobs, uploads, drafts, sign-ins and other connected clients can delay it.
+In v0.7.1 or later, right-click the Windows tray icon and open **軟體更新**. **立即更新** (Update now) checks for a new version, installs it and reopens NovaHub, even while its window is open. Saved text drafts are kept. If a file is unsent, a window is open or an AI is still working, it lists them and asks first. In v0.8.1 and earlier this item is **立即檢查更新**, which only checks.
 
-The updater checks the stable release, filenames, GitHub asset digests and checksum file. These checks rely on the same GitHub release and cannot independently establish publisher identity. A failed installation blocks automatic retries for that version.
+**閒置時自動更新** opts in to automatic updates. NovaHub then checks GitHub on startup and every six hours. It asks once per version whether to update now, or shows a notification you can click when its window is not in front. Otherwise installation waits until the window has been closed to the tray with X for two minutes and the service is idle. Jobs, uploads, drafts, sign-ins and other connected clients can delay it.
+
+The updater checks the stable release, filenames, GitHub asset digests and checksum file. These checks rely on the same GitHub release and cannot independently establish publisher identity. A failed installation blocks automatic retries for that version. **立即更新** can still retry it.
 
 </details>
 

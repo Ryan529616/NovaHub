@@ -1200,14 +1200,19 @@ const unreadCount=computed(()=>meta.value.inbox.filter(i=>i.kind!=='issue').leng
 // combine them for the in-window navigation, never send them back twice.
 const navUnread=computed(()=>unreadCount.value+(socialCounts.value?.total||0))
 const menuLabel=computed(()=>'開啟選單'+(navUnread.value?'，'+navUnread.value+' 則未讀':''))
+// What a restart would lose: open windows and whatever is only in memory. A normal draft is saved and comes back.
+function unsaved(){
+  return !!(desk.value?.busy||modal.value||editing.value||pageOpen.value||communityOpen.value||busy.value||quote.value||
+     (socialOpen.value&&socialView.value?.updateIdle?.()!==true)||socialView.value?.repliesIdle?.()===false||
+     extensionDrafts.value.size||privateDrafts.value.size||files.value.length||pendingByRoom.size||
+     [...drafted].some(([id,saved])=>id!==current.value&&saved.files?.length)||
+     Object.values(busyRooms.value).some(Boolean)||document.querySelector('.voice,[role="dialog"],.veil'))
+}
 // The native updater asks for one boolean. Unknown or unsaved state postpones the restart.
 function updateIdle(){
-  if(desk.value?.open||desk.value?.busy||selection.value||archiveView.value||!initialized||opening||inDemo.value||!settings.value.ready||status.value!=='ready'||modal.value||editing.value||
-     menu.value||pageOpen.value||communityOpen.value||busy.value||quote.value||
-     (socialOpen.value&&socialView.value?.updateIdle?.()!==true)||socialView.value?.repliesIdle?.()===false||
-     extensionDrafts.value.size||privateDrafts.value.size||files.value.length||draft.value||pendingByRoom.size||
-     Object.values(busyRooms.value).some(Boolean)||document.querySelector('.voice,[role="dialog"],.veil'))return false
-  for(const [id,saved] of drafted)if(id!==current.value&&(saved.draft||saved.files?.length))return false
+  if(unsaved()||desk.value?.open||selection.value||archiveView.value||!initialized||opening||inDemo.value||!settings.value.ready||status.value!=='ready'||
+     menu.value||draft.value)return false
+  for(const [id,saved] of drafted)if(id!==current.value&&saved.draft)return false
   try{
     for(const key of Object.keys(localStorage)){
       if(key.startsWith('hub.draft.')&&JSON.parse(localStorage.getItem(key))?.draft)return false
@@ -1235,7 +1240,7 @@ watch(unreadCount,n=>{
   if(icon)icon.href=n?'/unread.svg':'/orbit.svg'
 },{immediate:true})
 onMounted(async()=>{
-  if(isLocal&&window.chrome?.webview)window.agentHubUpdateIdle=updateIdle
+  if(isLocal&&window.chrome?.webview)Object.assign(window,{agentHubUpdateIdle:updateIdle,agentHubUnsaved:unsaved})
   if(desktopInbox)window.chrome.webview.addEventListener('message',personalStatus)
   window.addEventListener('focus',syncOnShow)
   document.addEventListener('visibilitychange',syncOnShow)
@@ -1265,7 +1270,7 @@ onUnmounted(()=>{
   if(desktopInbox)window.chrome.webview.removeEventListener('message',personalStatus)
   entrance?.cancel()
   document.removeEventListener('visibilitychange',revealHub)
-  if(window.agentHubUpdateIdle===updateIdle)delete window.agentHubUpdateIdle
+  if(window.agentHubUpdateIdle===updateIdle){delete window.agentHubUpdateIdle;delete window.agentHubUnsaved}
   window.removeEventListener('focus',syncOnShow)
   document.removeEventListener('visibilitychange',syncOnShow)
   window.removeEventListener('hashchange',deepLink)

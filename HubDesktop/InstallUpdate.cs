@@ -23,12 +23,14 @@ static class InstallUpdate {
     static string app,exe,oldVersion,newVersion;
     static string[] tasks;
     static string language;
+    // asked: the owner chose to update now. show: their window was open, so it opens again.
+    static bool asked,show;
     static readonly Dictionary<string,object> oldKeys=new Dictionary<string,object>();
     static readonly Dictionary<string,RegistryValueKind> kinds=new Dictionary<string,RegistryValueKind>();
     static void Require(bool ok){if(!ok)throw new InvalidDataException();}
     static void Report(string state){
         try{File.WriteAllText(Path.Combine(InstalledHub.Folder,"last-install.json"),
-            new JavaScriptSerializer().Serialize(new {from=oldVersion,to=newVersion,state,at=DateTime.UtcNow.ToString("o")}));}
+            new JavaScriptSerializer().Serialize(new {from=oldVersion,to=newVersion,state,asked,at=DateTime.UtcNow.ToString("o")}));}
         catch(Exception){}
     }
     static void SaveKeys(){
@@ -124,7 +126,7 @@ static class InstallUpdate {
         return false;
     }
     static Process Restart(){
-        return Process.Start(new ProcessStartInfo(exe,"--background"){
+        return Process.Start(new ProcessStartInfo(exe,show?"show":"--background"){
             UseShellExecute=false,WorkingDirectory=app,WindowStyle=ProcessWindowStyle.Hidden
         });
     }
@@ -148,7 +150,9 @@ static class InstallUpdate {
             Require(Directory.GetParent(Run).FullName.Equals(InstalledHub.Folder,StringComparison.OrdinalIgnoreCase));
             InstalledHub.Regular(Run);InstalledHub.Regular(InstalledHub.Folder);
             var info=Console.ReadLine().Split('|');
-            Require(info.Length==5&&File.Exists(InstalledHub.Flag));
+            Require(info.Length==6&&(info[5]=="idle"||info[5]=="asked"||info[5]=="show"));
+            show=info[5]=="show";asked=show||info[5]=="asked";
+            Require(asked||File.Exists(InstalledHub.Flag));
             oldVersion=info[2];newVersion=info[3];
             Require(HubRelease.Parse(newVersion)>HubRelease.Parse(oldVersion));
             using(var desktop=Process.GetProcessById(Int32.Parse(info[0])))
@@ -183,7 +187,7 @@ static class InstallUpdate {
                             "and open it again. Your messages and settings were not changed.","NovaHub",0x30);
                         return 4;
                     }
-                    if(File.Exists(InstalledHub.Flag)&&InstalledHub.Registered(app)==oldVersion){
+                    if((asked||File.Exists(InstalledHub.Flag))&&InstalledHub.Registered(app)==oldVersion){
                         File.WriteAllText(Blocked,newVersion);
                         SaveFiles(app,Backup);
                         changed=true;

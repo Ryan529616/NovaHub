@@ -209,7 +209,7 @@ sealed class Indicators : IDisposable {
         tray=new NotifyIcon {Icon=window.Icon,Text="NovaHub · 連線中",ContextMenuStrip=menu,Visible=true};
         tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)open();};
         // Windows can deliver this from the action centre, long after the tip closed.
-        tray.BalloonTipClicked+=(s,e)=>visit(lastTip);
+        tray.BalloonTipClicked+=(s,e)=>{if(clicked!=null)clicked();else visit(lastTip);};
         tray.BalloonTipShown+=(s,e)=>{
             if(currentTip=="line")LineTipShown++;
             if(currentTip=="messenger")MessengerTipShown++;
@@ -229,11 +229,15 @@ sealed class Indicators : IDisposable {
     readonly TipQueue waiting=new TipQueue();
     string currentTip;
     TipNote lastTip;
+    Action clicked;
     bool quiet;
     internal bool Quiet {set{quiet=value;if(value){waiting.Clear();Blink(false);}}}
-    internal void Reminder(){
-        lastTip=null;
-        try{tray.ShowBalloonTip(4500,"NovaHub","有待處理事項到期 · Reminder due",ToolTipIcon.None);}
+    internal void Reminder(){Tell("有待處理事項到期 · Reminder due");}
+    // click: what a click on this tip does, instead of opening Hub.
+    internal void Tell(string text,Action click=null){
+        if(click!=null&&quiet)return;
+        lastTip=null;clicked=click;
+        try{tray.ShowBalloonTip(4500,"NovaHub",text,ToolTipIcon.None);}
         catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
     }
     internal void Signal(string[] keys){if(!quiet&&!Foreground)Queue(keys);}
@@ -253,7 +257,7 @@ sealed class Indicators : IDisposable {
         Show(notes);LineTipChanged();
     }
     void Show(List<TipNote> notes){
-        lastTip=notes[notes.Count-1];
+        lastTip=notes[notes.Count-1];clicked=null;
         string source=currentTip=lastTip.source;
         tipAt=clock.ElapsedMilliseconds;
         if(source=="line")LineTipRequests++;else if(source=="instagram")InstagramTipRequests++;else if(source=="messenger")MessengerTipRequests++;
