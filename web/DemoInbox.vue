@@ -1,10 +1,13 @@
 <script setup>
 import {ref,onMounted,nextTick} from 'vue'
-import {RotateCcw,X,FlaskConical,Compass,Inbox,MessagesSquare,Settings2,Sun,Moon} from 'lucide-vue-next'
+import {RotateCcw,X,ArrowDownToLine,FlaskConical,Compass,Inbox,MessagesSquare,Settings2,Sun,Moon} from 'lucide-vue-next'
 import {tr} from './language'
 import DailyDesk from './DailyDesk.vue'
 import SocialInbox from './SocialInbox.vue'
 import MessageBox from './MessageBox.vue'
+import {inboxId} from './socialDisplay'
+// getUrl: on the website there is nothing to go back to. Offer the download there.
+const props=defineProps({getUrl:String})
 const emit=defineEmits(['close'])
 const dialog=ref(null),inbox=ref(null),run=ref(0),desk=ref(null)
 const page=ref('inbox'),draft=ref(''),log=ref(null),sent=ref([])
@@ -18,7 +21,18 @@ function postSample(){
   sent.value.push(draft.value);draft.value=''
   nextTick(()=>{if(log.value)log.value.scrollTop=log.value.scrollHeight})
 }
-onMounted(()=>dialog.value.showModal())
+onMounted(()=>{
+  // A modal takes the focus, which would scroll the page around the frame.
+  if(props.getUrl)dialog.value.open=true
+  else dialog.value.showModal()
+})
+function locate(key){
+  const row=inbox.value?.sampleRows.find(r=>r.key===key)
+  if(!row)return
+  page.value='inbox'
+  nextTick(()=>inbox.value?.open('',inboxId(row),true,key))
+}
+defineExpose({locate})
 function quit(){
   dialog.value?.close()
   emit('close')
@@ -34,9 +48,11 @@ function hotkey(e){
 <dialog ref="dialog" class="demo-screen" :data-look="theme" aria-labelledby="demo-title" @cancel.prevent="page==='inbox'?inbox?.escape():page='inbox'" @keydown="hotkey">
   <header class="demo-bar">
     <strong id="demo-title"><FlaskConical/>{{tr('示範模式','Demo mode')}}</strong>
-    <span>{{tr('虛構來訊 · 不連接帳號，離開即清除','Sample messages · No accounts connected here. Changes clear on exit.')}}</span>
+    <span v-if="getUrl">{{tr('訊息都是虛構的，只在這個頁面裡','Made-up messages. They stay on this page.')}}</span>
+    <span v-else>{{tr('虛構來訊 · 不連接帳號，離開即清除','Sample messages · No accounts connected here. Changes clear on exit.')}}</span>
     <button type="button" @click="reset"><RotateCcw/>{{tr('重設','Reset')}}</button>
-    <button type="button" class="end-demo" @click="quit"><X/>{{tr('離開示範','Exit demo')}}</button>
+    <a v-if="getUrl" class="end-demo" :href="getUrl" target="_top"><ArrowDownToLine/>{{tr('下載 Windows 版','Download for Windows')}}</a>
+    <button v-else type="button" class="end-demo" @click="quit"><X/>{{tr('離開示範','Exit demo')}}</button>
   </header>
   <DailyDesk :key="'desk-'+run" ref="desk" demo can-open :rows="inbox?.sampleRows||[]" :sites="[]" :rooms="[]" :destinations="[]"
     @locate="(id,key)=>{page='inbox';nextTick(()=>inbox?.open('',id,true,key))}"/>
@@ -95,13 +111,14 @@ function hotkey(e){
 .demo-screen::backdrop{background:var(--paper)}
 @media(max-width:460px){.demo-body nav button{flex-direction:column;padding:4px;gap:2px;font-size:11px;min-width:0}.demo-body nav svg{flex:none;width:16px;height:16px}}
 .demo-bar{display:flex;align-items:center;gap:15px;background:var(--desk-tint);padding:10px 18px;color:var(--ink);border-bottom:1px solid var(--line);flex-wrap:wrap}
-.demo-bar strong,.demo-bar button{display:flex;align-items:center;gap:6px;font-size:14px}
+.demo-bar strong,.demo-bar button,.demo-bar a{display:flex;align-items:center;gap:6px;font-size:14px}
 .demo-bar strong{color:var(--desk-ink)}
 .demo-bar span{font-size:13px;line-height:1.45;color:var(--muted)}
 .demo-bar svg{width:17px;height:17px}
-.demo-bar button{padding:7px 10px;font-size:13px;font-weight:600}
+.demo-bar button,.demo-bar a{padding:7px 10px;font-size:13px;font-weight:600}
+.demo-bar a{border-radius:9px;text-decoration:none}
 .demo-bar button:first-of-type{margin-left:auto}
 .demo-bar button:hover{background:var(--hover)}
 .demo-bar .end-demo{background:var(--paper);color:var(--desk-ink)}
-@media(max-width:750px){.demo-bar{padding:8px 12px;gap:5px}.demo-bar span{order:4;width:100%;font-size:12px}.demo-bar button{padding:6px}}
+@media(max-width:750px){.demo-bar{padding:8px 12px;gap:5px}.demo-bar span{order:4;width:100%;font-size:12px}.demo-bar button,.demo-bar a{padding:6px}}
 </style>

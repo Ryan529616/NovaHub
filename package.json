@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node web/build.mjs"
+    "build": "node web/build.mjs",
+    "site": "node web/build.mjs --site",
+    "test": "node --test \"tests/*.mjs\""
   },
   "dependencies": {
     "@advanced-chat/components": "3.0.0-rc.3",

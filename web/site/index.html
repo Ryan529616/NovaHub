@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NovaHub：LINE、Instagram、Messenger、Threads 的來訊，在 Windows 一次看完</title>
+<meta name="description" content="Read LINE, Instagram, Messenger and Threads in one Windows window. Free, open source, kept on your PC. 免費開源，紀錄留在自己的電腦。">
+<meta name="theme-color" content="#2b2370">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NovaHub">
+<meta property="og:description" content="LINE, Instagram, Messenger and Threads in one Windows inbox. 在 Windows 一次看完四個平台的來訊。">
+<meta property="og:image" content="https://ryan529616.github.io/NovaHub/card.png">
+<meta property="og:url" content="https://ryan529616.github.io/NovaHub/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/orbit.svg" type="image/svg+xml">
+<script>
+(()=>{let l='';try{l=localStorage.getItem('hub.language')}catch{}
+if(l!=='en'&&l!=='zh-Hant')l=/^zh/i.test(navigator.language)?'zh-Hant':'en'
+document.documentElement.lang=l})()
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="bar">
+    <a class="name" href="./"><img src="/orbit.svg" alt="" width="34" height="34">NovaHub</a>
+    <a href="https://github.com/Ryan529616/NovaHub">GitHub</a>
+    <button id="language" type="button"><span class="zh" lang="en">English</span><span class="en" lang="zh-Hant">中文</span></button>
+  </div>
+  <div class="open">
+  <h1><span class="zh">四個 App 的來訊，<br>在一個視窗看完。</span><span class="en">Four apps are talking.<br>Read them in one window.</span></h1>
+  <div>
+  <p class="lead"><span class="zh">NovaHub 把 LINE、Instagram、Messenger 和 Threads 收進同一個 Windows 收件匣。免費、開源，收到的訊息存在你自己的電腦。</span><span class="en">NovaHub puts LINE, Instagram, Messenger and Threads in one Windows inbox. It is free and open source, and keeps what it receives on your own PC.</span></p>
+  <p class="go"><a class="get" href="https://github.com/Ryan529616/NovaHub/releases/latest"><span class="zh">下載 Windows 版</span><span class="en">Download for Windows</span></a>
+  <span class="zh">或直接在下面試，不用安裝。</span><span class="en">Or try it right here. Nothing to install.</span></p>
+  </div>
+  </div>
+</header>
+<main>
+<section class="try" aria-label="Demo">
+  <div class="story">
+    <button type="button" data-open="sample-0" aria-pressed="true" class="line"><span class="zh">米娜在 <b>LINE</b> 改了集合時間。</span><span class="en">Mina moved the meeting time on <b>LINE</b>.</span></button>
+    <button type="button" data-open="sample-1" aria-pressed="false" class="instagram"><span class="zh">阿樂在 <b>Instagram</b> 問要不要留位子。</span><span class="en">Leo can save you a seat, on <b>Instagram</b>.</span></button>
+    <button type="button" data-open="sample-2" aria-pressed="false" class="messenger"><span class="zh">小君在 <b>Messenger</b> 說能多帶一頂安全帽。</span><span class="en">June has a spare helmet, on <b>Messenger</b>.</span></button>
+    <button type="button" data-open="sample-3" aria-pressed="false" class="threads"><span class="zh">小任在 <b>Threads</b> 推薦了回程路線。</span><span class="en">Ren knows a better way back, on <b>Threads</b>.</span></button>
+  </div>
+  <iframe src="./demo.html" title="NovaHub demo"></iframe>
+</section>
+
+<section class="pair">
+  <div>
+    <h2><span class="zh">記得那句話，<br>忘了在哪個 App</span><span class="en">You remember the words, not the app</span></h2>
+    <p><span class="zh">搜尋一次就找遍四個平台，點結果會回到它在對話裡的位置。只搜得到 NovaHub 收過的訊息，更早的紀錄還是要回原本的 App 找。</span><span class="en">One search covers all four. Each result opens at its place in the conversation. It finds what NovaHub has received. Older history stays in the original app.</span></p>
+  </div>
+  <img class="zh" src="../../docs/search-zh-TW.png" width="1120" height="720" loading="lazy" alt="跨平台搜尋訊息"><img class="en" src="../../docs/search.png" width="1120" height="720" loading="lazy" alt="Searching messages across platforms">
+</section>
+
+<section class="pair">
+  <div>
+    <h2><span class="zh">要不要給 AI 看，<br>一則一則由你選</span><span class="en">You pick each message an AI gets to read</span></h2>
+    <p><span class="zh">勾選幾則訊息，請 Claude Code 或 Codex 整理重點、擬回覆或找出約定。送出前會先看到完整的提問內容，不選就不會送出任何東西。</span><span class="en">Tick a few messages and ask Claude Code or Codex for a summary, a reply or the plans in them. You see the whole prompt first. Nothing is sent unless you choose it.</span></p>
+  </div>
+  <img class="zh" src="../../docs/review-zh-TW.png" width="1120" height="720" loading="lazy" alt="送給 AI 前先檢查選取的訊息"><img class="en" src="../../docs/review.png" width="1120" height="720" loading="lazy" alt="Reviewing the selected messages before sharing them with an AI">
+</section>
+
+<section class="know">
+  <h2><span class="zh">安裝前先知道這幾件事</span><span class="en">Before you install</span></h2>
+  <dl>
+    <dt><span class="zh">這不是官方工具</span><span class="en">It is unofficial</span></dt>
+    <dd><span class="zh">NovaHub 讀取 Windows 通知，並在背景開啟你登入的官方網頁。LINE 的條款禁止用程式操作，平台也可能限制帳號。四個來源預設都關閉，重要的帳號建議不要連接。</span><span class="en">NovaHub reads Windows notifications and opens the official sites you signed in to. LINE’s terms forbid automation, and a platform could restrict your account. Every source is off until you turn it on. Leave out accounts you cannot afford to lose.</span></dd>
+    <dt><span class="zh">Windows 會跳出警告</span><span class="en">Windows will warn you</span></dt>
+    <dd><span class="zh">安裝檔還沒有程式碼簽章。你可以核對 SHA-256，或用 GitHub 的建置證明確認它來自公開的原始碼。</span><span class="en">The installer is not code-signed yet. Compare its SHA-256, or use GitHub’s build attestation to confirm it came from the public source.</span></dd>
+    <dt><span class="zh">有些訊息只有預覽</span><span class="en">Some messages are previews</span></dt>
+    <dd><span class="zh">Messenger 和 Threads 可能只給截短的內容。完整對話和大部分回覆仍在原本的 App。</span><span class="en">Messenger and Threads may only give shortened text. Full conversations, and most replies, stay in the original app.</span></dd>
+    <dt><span class="zh">資料存在這台電腦</span><span class="en">Your data is on this PC</span></dt>
+    <dd><span class="zh">社群訊息用你的 Windows 帳號加密。AI 聊天室的對話存在沒有加密的 SQLite 檔。</span><span class="en">Social messages are encrypted for your Windows account. AI chats are in a SQLite file that is not encrypted.</span></dd>
+  </dl>
+</section>
+</main>
+<footer>
+  <a class="get" href="https://github.com/Ryan529616/NovaHub/releases/latest"><span class="zh">下載 Windows 版</span><span class="en">Download for Windows</span></a>
+  <p><span class="zh">Windows 10 1809 以上，64 位元。<a href="https://github.com/Ryan529616/NovaHub">原始碼</a>採 MIT 授權。NovaHub 和 LINE、Meta、Anthropic、OpenAI 都沒有關係。</span><span class="en">64-bit Windows 10 1809 or later. <a href="https://github.com/Ryan529616/NovaHub">Source code</a> under the MIT license. NovaHub is not affiliated with LINE, Meta, Anthropic or OpenAI.</span></p>
+</footer>
+<script type="module" src="./site.js"></script>
+</body>
+</html>
