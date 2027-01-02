@@ -17,3 +17,4 @@ NativeHistory/*.exe
 LineReader/*.exe
 runtime/
 out/
+site-dist/

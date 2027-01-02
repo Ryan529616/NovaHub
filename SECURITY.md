@@ -26,7 +26,7 @@ Only the [latest release](https://github.com/Ryan529616/NovaHub/releases/latest)
 
 These are described in the [README](README.md) and do not need a private report:
 
-- The installer has no Windows code signature. You can [verify the build](README.md#verify-the-windows-build) instead.
+- The installer has no Windows code signature. You can [verify the build](docs/guide.md#verify-the-windows-build) instead.
 - Ordinary chat history is kept in an unencrypted SQLite database on your PC.
 - Extensions are not sandboxed. They run with your Windows user privileges.
 - NovaHub cannot protect its data from other software that already runs under your Windows account.
@@ -55,7 +55,7 @@ For problems in LINE, Instagram, Messenger, Threads or an AI provider, contact t
 
 **已知限制**（README 已說明，不需要私下回報）
 
-- 安裝檔沒有 Windows 程式碼簽章，可以改用 [GitHub 的建置來源證明](README.md#verify-the-windows-build)核對。
+- 安裝檔沒有 Windows 程式碼簽章，可以改用 [GitHub 的建置來源證明](docs/guide.md#verify-the-windows-build)核對。
 - 一般聊天紀錄存在你電腦上未加密的 SQLite 資料庫。
 - 擴充功能沒有沙盒，會以你的 Windows 使用者權限執行。
 - 已經在你的 Windows 帳號下執行的其他軟體，NovaHub 無法防止它們讀取資料。
