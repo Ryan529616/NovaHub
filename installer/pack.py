@@ -22,6 +22,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SERVICE = ROOT/"service"
 OUT = ROOT/"out"
 APP = OUT/"NovaHub"
 HASHED = py_compile.PycInvalidationMode.UNCHECKED_HASH  # the installed files keep their own dates
@@ -101,9 +102,9 @@ def packages(folder, ready):
 
 
 def service():
-    for f in [*ROOT.glob("*.py"), *(ROOT/"community").glob("*.py")]:
-        if not f.name.startswith("test"):
-            copy(f, APP/f.relative_to(ROOT))
+    # Installed, these files are beside HubDesktop. The updater in every released version checks for server.py there.
+    for f in [*SERVICE.glob("*.py"), *(SERVICE/"community").glob("*.py")]:
+        copy(f, APP/f.relative_to(SERVICE))
     for pages in ("dist", "guest-dist"):
         if not (ROOT/pages/("index.html" if pages == "dist" else "guest.html")).is_file():
             raise SystemExit("Build the pages first: npm ci && npm run build")

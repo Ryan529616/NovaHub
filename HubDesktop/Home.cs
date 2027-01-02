@@ -167,6 +167,8 @@ sealed class Service : IDisposable {
             return;
         }
         string server=Path.Combine(AppHome.App,"server.py"),python=Python();
+        // Running from the source folder: there the service has a folder of its own.
+        if(!File.Exists(server))server=Path.Combine(AppHome.App,"service","server.py");
         if(!File.Exists(server)||python==null){Problem="安裝不完整，請重新安裝 NovaHub。";return;}
         var now=DateTime.UtcNow;
         starts.RemoveAll(t=>now-t>TimeSpan.FromMinutes(10));

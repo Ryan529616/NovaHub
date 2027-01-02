@@ -273,16 +273,16 @@ git -C ..\line checkout 0b3e569368023ea1e27dedc1f5943fef7ac72323
 python installer\pack.py
 ```
 
-成品在 `out`。發版時請同步 `server.py`、`package.json` 和鎖定檔中的版本，把 `NovaHub-X.Y.Z-setup.exe` 與建置產生的 `SHA256SUMS.txt` 一起上傳至對應的 `vX.Y.Z` 正式版，並標為 Latest。更新程式略過草稿與預發版。`LineReader.exe` 換過之後，要把新的 SHA-256 填進 `HubDesktop\LineTiming.cs`，桌面程式只會執行它認得的那一個。
+成品在 `out`。發版時請同步 `service/server.py`、`package.json` 和鎖定檔中的版本，把 `NovaHub-X.Y.Z-setup.exe` 與建置產生的 `SHA256SUMS.txt` 一起上傳至對應的 `vX.Y.Z` 正式版，並標為 Latest。更新程式略過草稿與預發版。`LineReader.exe` 換過之後，要把新的 SHA-256 填進 `HubDesktop\LineTiming.cs`，桌面程式只會執行它認得的那一個。
 
-不打包也能直接跑：安裝 `requirements.txt` 的套件、建好頁面後執行 `python server.py`，再打開 `http://127.0.0.1:8780`。社群來訊需要桌面程式。
+不打包也能直接跑：安裝 `requirements.txt` 的套件、建好頁面後執行 `python service/server.py`，再打開 `http://127.0.0.1:8780`。社群來訊需要桌面程式。
 
 測試：
 
 ```powershell
 python -m pip install pytest -r requirements.txt
-python -m pytest --ignore=out --ignore=node_modules
-node --test "test_*.mjs"
+python -m pytest tests
+node --test "tests/*.mjs"
 ```
 
 `LineReader.exe` 裡另有一個要在文字視窗逐次確認才會送出的 `send` 指令，NovaHub 沒有使用，只呼叫 `find`、`read` 和 `pair-ui`。

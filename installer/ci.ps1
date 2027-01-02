@@ -7,7 +7,7 @@ $env:AGENT_HUB_HOME=Join-Path $env:RUNNER_TEMP 'hub-test-home'
 $version=(Get-Content package.json -Raw|ConvertFrom-Json).version
 $lock=Get-Content package-lock.json -Raw|ConvertFrom-Json -AsHashtable
 if($version -notmatch '^\d+\.\d+\.\d+$' -or $lock.version -ne $version -or $lock.packages[''].version -ne $version -or
-    !(Select-String -Path server.py -SimpleMatch ('VERSION = "'+$version+'"'))){throw 'Version mismatch'}
+    !(Select-String -Path service/server.py -SimpleMatch ('VERSION = "'+$version+'"'))){throw 'Version mismatch'}
 if($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version"){throw 'Tag and package version differ'}
 
 # Match the SDK consumed by all three .NET build scripts.
@@ -27,9 +27,9 @@ if(![IO.File]::ReadAllText((Resolve-Path .\HubDesktop\LineTiming.cs)).Contains($
 
 npm ci --no-audit --no-fund
 npm run build
-node --test 'test_*.mjs'
+node --test 'tests/*.mjs'
 python -m pip install --disable-pip-version-check --only-binary=:all: pytest -r requirements.txt
-python -m pytest -q --ignore=out --ignore=node_modules
+python -m pytest -q tests
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\HubDesktop\build.ps1 -Test
 & .\HubDesktop\SocialNotificationsTest.exe
 

@@ -184,14 +184,14 @@ Building the Windows installer requires Python 3.14, Node.js, Go, .NET Framework
 ```powershell
 npm ci
 npm run build
-node --test "test_*.mjs"
+node --test "tests/*.mjs"
 python -m pip install pytest -r requirements.txt
-python -m pytest --ignore=out --ignore=node_modules
+python -m pytest tests
 ```
 
-Running `python server.py` serves the web interface at `http://127.0.0.1:8780`. Desktop inbox connections need the Windows host.
+Running `python service/server.py` serves the web interface at `http://127.0.0.1:8780`. Desktop inbox connections need the Windows host.
 
-For a release, match the version in `server.py`, `package.json` and the lockfile. Publish both files produced by `installer/pack.py` on the matching stable GitHub release, then mark it Latest. The updater skips drafts and prereleases.
+For a release, match the version in `service/server.py`, `package.json` and the lockfile. Publish both files produced by `installer/pack.py` on the matching stable GitHub release, then mark it Latest. The updater skips drafts and prereleases.
 
 ## Feedback
 
