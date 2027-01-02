@@ -26,7 +26,7 @@ Open **Extensions → Manage** (繁中「擴充中心 → 管理」). Inspect a 
 
 ## Create a package
 
-In a new folder, run `python hub_sdk.py init my-inbox --id local.my-inbox`. To start with an agent, use `python hub_sdk.py init my-agent --id local.my-agent --kind agent`. The starter is offline. A messaging starter initially requests sync only. Install through the desktop after reviewing the code. Existing folders are never overwritten.
+From the source folder, run `python service/hub_sdk.py init my-inbox --id local.my-inbox`. In an installed copy, `hub_sdk.py` is in the program folder itself. To start with an agent, use `python service/hub_sdk.py init my-agent --id local.my-agent --kind agent`. The starter is offline. A messaging starter initially requests sync only. Install through the desktop after reviewing the code. Existing folders are never overwritten.
 
 Use a dedicated local folder. Add a UTF-8 `manifest.json` and a single `main.py` or `main.mjs`. Keep the folder in place. No package manager, download or install script runs. Changing the entry or manifest invalidates the approval. In this preview, removing and reinstalling clears the extension's Hub history and contact links. Use a fresh ID for experiments.
 
@@ -53,7 +53,7 @@ class Outline(AgentProvider):
 serve(Outline())
 ```
 
-Use the folder's absolute path in **Manage → Inspect**. Python uses the Python interpreter and standard library shipped with Hub and [hub_sdk.py](../hub_sdk.py). For a connector, start with [Postcard](postcard/main.py). For the language-independent protocol, see [Echo JS](node-echo/main.mjs).
+Use the folder's absolute path in **Manage → Inspect**. Python uses the Python interpreter and standard library shipped with Hub and [hub_sdk.py](../service/hub_sdk.py). For a connector, start with [Postcard](postcard/main.py). For the language-independent protocol, see [Echo JS](node-echo/main.mjs).
 
 ## Wire contract
 
